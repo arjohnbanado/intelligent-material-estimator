@@ -1,4 +1,5 @@
 from datetime import datetime
+from unicodedata import category
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -11,7 +12,16 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
-    password: str = Field(min_length=15, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def require_password_combination(cls, value: str) -> str:
+        categories = {category(char) for char in value}
+        if not ({"Lu", "Ll", "Nd"} <= categories and
+                any(kind.startswith(("P", "S")) for kind in categories)):
+            raise ValueError("Include uppercase and lowercase letters, a number, and a symbol.")
+        return value
 
     @field_validator("name", "company", mode="before")
     @classmethod

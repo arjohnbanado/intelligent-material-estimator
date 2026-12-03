@@ -1,6 +1,8 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { createUser } from "../api/users";
+import { RegistrationSuccess } from "./RegistrationSuccess";
+import { passwordHint, validateNewPassword } from "../validation/password";
 
 type AccountValues = {
   fullName: string;
@@ -15,11 +17,12 @@ type FieldProps = Pick<
 > & {
   registration: UseFormRegisterReturn;
   error?: string;
+  hint?: string;
   label: string;
   children?: ReactNode;
 };
 
-function Field({ registration, label, error, children, ...input }: FieldProps) {
+function Field({ registration, label, error, hint, children, ...input }: FieldProps) {
   const { name } = registration;
   return (
     <div className="field">
@@ -31,10 +34,11 @@ function Field({ registration, label, error, children, ...input }: FieldProps) {
           id={name}
           required
           aria-invalid={Boolean(error)}
-          aria-describedby={error ? name + "-error" : undefined}
+          aria-describedby={[hint && name + "-hint", error && name + "-error"].filter(Boolean).join(" ") || undefined}
         />
         {children}
       </div>
+      {hint && <p id={name + "-hint"} className="text-sm text-neutral-600">{hint}</p>}
       <p id={name + "-error"} className="field-error">{error}</p>
     </div>
   );
@@ -73,12 +77,7 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
   };
 
   if (created) {
-    return (
-      <section className="signup" aria-label="Registration complete">
-        <h1>Account <em>created.</em></h1>
-        <p className="signin"><a href="/login">Go to sign in</a></p>
-      </section>
-    );
+    return <RegistrationSuccess />;
   }
 
   return (
@@ -115,7 +114,7 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
               error={errors.fullName?.message}
               label="Full name"
               autoComplete="name"
-              placeholder="Alex Rivera"
+              placeholder="King Peter"
             />
             <Field
               registration={register("company", {
@@ -150,17 +149,15 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
         <Field
           registration={register("password", {
             required: "Enter your password.",
-            minLength: isLogin
-              ? undefined
-              : { value: 15, message: "Use at least 15 characters." },
-            maxLength: isLogin ? undefined : { value: 128, message: "Use up to 128 characters." },
+            validate: isLogin ? undefined : validateNewPassword,
           })}
           error={errors.password?.message}
+          hint={isLogin ? undefined : passwordHint}
           label="Password"
           type={visible ? "text" : "password"}
           autoComplete={isLogin ? "current-password" : "new-password"}
           placeholder={
-            isLogin ? "Enter your password" : "15–128 characters"
+            isLogin ? "Enter your password" : "Create a password"
           }
         >
           <button
@@ -179,7 +176,7 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
       </form>
       <p className="signin">
         {isLogin ? "New to SpecPlan?" : "Already have an account?"}{" "}
-        <a href={isLogin ? "/" : "/login"}>
+        <a href={isLogin ? "/signup" : "/login"}>
           {isLogin ? "Create an account" : "Sign in"}
         </a>
       </p>

@@ -23,7 +23,7 @@ export async function createUser(user: NewUser) {
       case "name": return { field: "fullName", message: "Use 1–100 characters." } as const;
       case "company": return { field, message: "Use 1–255 characters." } as const;
       case "email": return { field, message: "Enter a valid work email." } as const;
-      case "password": return { field, message: "Use 15–128 characters." } as const;
+      case "password": return { field, message: "Check the password requirements." } as const;
     }
   }
   throw new Error("Registration request failed");

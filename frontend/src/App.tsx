@@ -2,11 +2,11 @@ import { BrandPanel } from "./components/BrandPanel";
 import { AccountForm } from "./components/AccountForm";
 
 export default function App() {
-  const isLogin = ["/login", "/login/"].includes(window.location.pathname);
+  const isSignup = ["/signup", "/signup/"].includes(window.location.pathname);
   return (
     <div className="app-shell">
       <title>
-        {isLogin ? "Sign in — SpecPlan BOM" : "Create Account — SpecPlan BOM"}
+        {isSignup ? "Create Account — SpecPlan BOM" : "Sign in — SpecPlan BOM"}
       </title>
       <header className="masthead">
         <div className="wordmark">
@@ -19,7 +19,7 @@ export default function App() {
         </div>
       </header>
       <main className="registration-layout">
-        <AccountForm mode={isLogin ? "login" : "register"} />
+        <AccountForm mode={isSignup ? "register" : "login"} />
         <BrandPanel />
       </main>
     </div>

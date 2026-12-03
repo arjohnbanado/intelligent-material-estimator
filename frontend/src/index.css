@@ -194,6 +194,42 @@ input:focus-visible {
   line-height: 1.4;
 }
 
+.registration-success {
+  padding: clamp(24px, 3vw, 40px);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: #fffdf6;
+}
+.success-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 20px;
+  border-radius: 50%;
+  background: #e8eddf;
+  color: #45603a;
+  font-size: 22px;
+}
+.registration-success h1 { font-size: clamp(44px, 5vw, 64px); }
+.registration-success .intro { margin: 14px 0 26px; }
+.redirect-caption { display: flex; justify-content: space-between; font-size: 13px; font-variant-numeric: tabular-nums; }
+.redirect-progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  margin: 8px 0 22px;
+  background: var(--rule);
+}
+.redirect-progress::-webkit-progress-bar { background: var(--rule); }
+.redirect-progress::-webkit-progress-value { background: var(--accent); }
+.redirect-progress::-moz-progress-bar { background: var(--accent); }
+.success-link { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+
 .project-preview {
   background: #252923;
   color: #faf7ef;
