@@ -1,12 +1,14 @@
 import { BrandPanel } from "./components/BrandPanel";
 import { AccountForm } from "./components/AccountForm";
+import { Workspace } from "./components/Workspace";
 
 export default function App() {
   const isSignup = ["/signup", "/signup/"].includes(window.location.pathname);
+  const isWorkspace = ["/workspace", "/workspace/"].includes(window.location.pathname);
   return (
     <div className="app-shell">
       <title>
-        {isSignup ? "Create Account — SpecPlan BOM" : "Sign in — SpecPlan BOM"}
+        {`${isWorkspace ? "Workspace" : isSignup ? "Create Account" : "Sign in"} — SpecPlan BOM`}
       </title>
       <header className="masthead">
         <div className="wordmark">
@@ -18,10 +20,10 @@ export default function App() {
           SpecPlan <span className="brand-suffix">BOM</span>
         </div>
       </header>
-      <main className="registration-layout">
+      {isWorkspace ? <Workspace /> : <main className="registration-layout">
         <AccountForm mode={isSignup ? "register" : "login"} />
         <BrandPanel />
-      </main>
+      </main>}
     </div>
   );
 }

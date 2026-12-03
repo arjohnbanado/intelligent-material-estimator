@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from routers.users import router as users_router
+from routers.auth import router as auth_router
 
 app = FastAPI(
     title="Intelligent Material Estimator API",
@@ -12,6 +13,7 @@ app = FastAPI(
 
 
 app.include_router(users_router)
+app.include_router(auth_router)
 
 
 @app.exception_handler(RequestValidationError)
