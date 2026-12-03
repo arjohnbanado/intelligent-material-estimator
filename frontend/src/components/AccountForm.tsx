@@ -1,6 +1,7 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { createUser } from "../api/users";
+import { signIn } from "../api/auth";
 import { RegistrationSuccess } from "./RegistrationSuccess";
 import { passwordHint, validateNewPassword } from "../validation/password";
 
@@ -59,11 +60,12 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
   });
 
   const onSubmit = async ({ fullName, company, email, password }: AccountValues) => {
-    if (isLogin) {
-      setError("root.service", { message: "Sign-in is currently unavailable." });
-      return;
-    }
     try {
+      if (isLogin) {
+        if (await signIn(email.trim(), password)) window.location.replace("/workspace");
+        else setError("root.service", { message: "Incorrect email or password." });
+        return;
+      }
       const result = await createUser({ name: fullName.trim(), company: company.trim(), email: email.trim(), password });
       if (!result.created) {
         setError(result.field, { message: result.message }, { shouldFocus: true });
@@ -72,7 +74,7 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
       reset();
       setCreated(true);
     } catch {
-      setError("root.service", { message: "Couldn’t confirm registration. Please try again." });
+      setError("root.service", { message: isLogin ? "Couldn’t sign in. Please try again." : "Couldn’t confirm registration. Please try again." });
     }
   };
 
