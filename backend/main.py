@@ -1,0 +1,28 @@
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from routers.users import router as users_router
+
+app = FastAPI(
+    title="Intelligent Material Estimator API",
+    description="Backend API for the Intelligent Material Estimator",
+    version="0.1.0"
+)
+
+
+app.include_router(users_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc: RequestValidationError):
+    # Validation details can contain the submitted password in the input field.
+    return JSONResponse(status_code=422, content={"detail": [
+        {key: error[key] for key in ("type", "loc", "msg")}
+        for error in exc.errors()
+    ]})
+
+
+@app.get("/health")
+def health():
+    return {"status": "online"}
