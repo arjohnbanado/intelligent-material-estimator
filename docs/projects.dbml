@@ -1,0 +1,46 @@
+// Existing user table shown with only its relationship key.
+Table users {
+  id uuid [pk]
+}
+
+Table projects {
+  id uuid [pk]
+  owner_id uuid [not null, ref: > users.id]
+  name varchar(120) [not null]
+  site_address varchar(255)
+  created_at timestamptz [not null]
+}
+
+// Proposed tables below. Each uploaded revision gets its own row and storage key.
+Table floor_plans {
+  id uuid [pk]
+  project_id uuid [not null, ref: > projects.id]
+  original_filename varchar [not null]
+  storage_key varchar [unique, not null]
+  uploaded_at timestamptz [not null]
+}
+
+Table bom_runs {
+  id uuid [pk]
+  project_id uuid [not null, ref: > projects.id]
+  generated_at timestamptz [not null]
+  rules_version varchar [not null]
+}
+
+// A run may combine several floors. Snapshot the scale, devices and cable paths used.
+Table bom_run_inputs {
+  run_id uuid [not null, ref: > bom_runs.id]
+  floor_plan_id uuid [not null, ref: > floor_plans.id]
+  layout_snapshot jsonb [not null]
+  indexes {
+    (run_id, floor_plan_id) [pk]
+  }
+}
+
+Table bom_items {
+  id uuid [pk]
+  run_id uuid [not null, ref: > bom_runs.id]
+  description varchar [not null]
+  quantity decimal [not null]
+  unit varchar [not null]
+}

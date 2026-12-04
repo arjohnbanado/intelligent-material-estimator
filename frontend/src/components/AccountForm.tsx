@@ -18,12 +18,13 @@ type FieldProps = Pick<
 > & {
   registration: UseFormRegisterReturn;
   error?: string;
+  feedback?: string;
   hint?: string;
   label: string;
   children?: ReactNode;
 };
 
-function Field({ registration, label, error, hint, children, ...input }: FieldProps) {
+function Field({ registration, label, error, feedback, hint, children, ...input }: FieldProps) {
   const { name } = registration;
   return (
     <div className="field">
@@ -35,12 +36,12 @@ function Field({ registration, label, error, hint, children, ...input }: FieldPr
           id={name}
           required
           aria-invalid={Boolean(error)}
-          aria-describedby={[hint && name + "-hint", error && name + "-error"].filter(Boolean).join(" ") || undefined}
+          aria-describedby={[hint && name + "-hint", (error || feedback) && name + "-error"].filter(Boolean).join(" ") || undefined}
         />
         {children}
       </div>
       {hint && <p id={name + "-hint"} className="text-sm text-neutral-600">{hint}</p>}
-      <p id={name + "-error"} className="field-error">{error}</p>
+      <p id={name + "-error"} className="field-error" aria-live="polite">{error || feedback}</p>
     </div>
   );
 }
@@ -62,7 +63,7 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
   const onSubmit = async ({ fullName, company, email, password }: AccountValues) => {
     try {
       if (isLogin) {
-        if (await signIn(email.trim(), password)) window.location.replace("/workspace");
+        if (await signIn(email.trim(), password)) window.location.replace("/projects");
         else setError("root.service", { message: "Incorrect email or password." });
         return;
       }
@@ -154,6 +155,7 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
             validate: isLogin ? undefined : validateNewPassword,
           })}
           error={errors.password?.message}
+          feedback={isLogin ? errors.root?.service?.message : undefined}
           hint={isLogin ? undefined : passwordHint}
           label="Password"
           type={visible ? "text" : "password"}
@@ -182,9 +184,9 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
           {isLogin ? "Create an account" : "Sign in"}
         </a>
       </p>
-      <p role="status" className="notice">
+      {!isLogin && <p role="status" className="notice">
         {errors.root?.service?.message}
-      </p>
+      </p>}
     </section>
   );
 }
