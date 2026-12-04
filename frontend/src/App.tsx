@@ -4,6 +4,7 @@ import { BrandPanel } from "./components/BrandPanel";
 import { AccountForm } from "./components/AccountForm";
 import { Projects } from "./components/Projects";
 import { Header } from "./components/Header";
+import { BomPage } from "./components/BomPage";
 
 function AccountPage({ isSignup }: { isSignup: boolean }) {
   const [status, setStatus] = useState<"checking" | "guest" | "error">("checking");
@@ -52,6 +53,9 @@ export default function App() {
     if (path === "/workspace") window.location.replace("/projects");
   }, [path]);
   if (path === "/workspace") return null;
+  if (path === "/boms") return <BomPage />;
+  const bomRoute = path.match(/^\/boms\/([^/]+)$/);
+  if (bomRoute) return <BomPage id={bomRoute[1]} />;
   if (path === "/projects") return <Projects />;
   const projectRoute = path.match(/^\/projects\/([^/]+)$/);
   if (projectRoute) return <Projects projectId={projectRoute[1]} />;

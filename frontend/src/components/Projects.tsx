@@ -56,6 +56,7 @@ export function Projects({ projectId }: { projectId?: string }) {
       <Header>
         {name && (
           <div className="account-tools">
+            <a className="exit-button" href="/boms">BOM history</a>
             <span className="identity">
               <span aria-hidden="true" className="avatar">
                 {Array.from(name)[0]?.toLocaleUpperCase()}
