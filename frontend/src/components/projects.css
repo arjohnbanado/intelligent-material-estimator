@@ -383,3 +383,52 @@
     }
   }
 }
+.plan-panel {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: auto 1.5rem minmax(3rem,auto) clamp(18rem,50vh,38rem) minmax(2.4rem,auto) 4rem;
+}
+.plan-panel > header { grid-row: 1; }
+.plan-panel .drawing-name { grid-row: 2; }
+.plan-panel .drawing-controls { grid-row: 3; }
+.plan-panel .drawing-viewport { grid-row: 4; height: 100%; }
+.plan-panel > small { grid-row: 5; padding-top: .45rem; }
+.plan-panel > .submit { grid-row: 6; justify-self: start; align-self: center; margin: 0; }
+.plan-panel .drawing-empty { grid-row: 2 / 7; height: auto; }
+.plan-panel header, .drawing-controls { display: flex; align-items: center; gap: .65rem; }
+.plan-panel header { justify-content: space-between; }
+.plan-panel header button { font-size: 1.6rem; width: 2.5rem; }
+.drawing-controls { flex-wrap: wrap; margin-block: .65rem; }
+.drawing-controls button, .drawing-controls select, .plan-panel header button { background: #f0efe6; border: 1px solid var(--rule); border-radius: 6px; padding: .2rem .65rem; }
+.drawing-controls output { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+.plan-panel button:disabled { opacity: .5; cursor: default; }
+.drawing-viewport, .drawing-empty { height: clamp(18rem, 50vh, 38rem); background: #efeee8; border: 1px solid var(--rule); border-radius: 9px; }
+.drawing-viewport { overflow: auto; overscroll-behavior: contain; }
+.drawing-viewport img { display: block; max-width: none; object-fit: contain; user-select: none; }
+.drawing-prompt { display: grid; justify-items: center; align-content: center; text-align: center; gap: .5rem; padding: 1rem; }
+.drawing-empty { margin-top: 1rem; overflow: auto; }
+.drawing-name { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+
+.drawing-scan { display: grid; justify-items: center; gap: .8rem; font-size: .9rem; font-weight: 600; color: #43503f; }
+@media (prefers-reduced-motion: no-preference) {
+  .drawing-scan-line { animation: drawing-sweep 1.8s ease-in-out infinite alternate; }
+  @keyframes drawing-sweep { to { transform: translateY(39px); } }
+}
+.drawing-issue {
+  width: min(100%, 25rem);
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid #d9cbbd;
+  border-radius: 14px;
+  background: #fffdf7;
+  box-shadow: 0 5px 18px #39362d0a;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.drawing-issue-icon {
+  display: grid; place-items: center; width: 2rem; height: 2rem;
+  border-radius: 50%; background: #fae8d5; color: #88421c; font-weight: 700;
+}
+.drawing-issue h3 { margin-top: .7rem; font-size: 1.2rem; font-weight: 650; }
+.drawing-issue-file { font-family: var(--mono); font-size: .75rem; margin-top: .25rem; }
+.drawing-issue-reason { border-top: 1px solid var(--rule); margin-top: .9rem; padding-top: .9rem; line-height: 1.5; }
+.drawing-issue .submit { margin: 1rem 0 0; gap: .75rem; }

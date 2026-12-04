@@ -1,2 +1,3 @@
 from .user import User
 from .project import Project
+from .floor_plan import FloorPlan

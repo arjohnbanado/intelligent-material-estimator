@@ -12,7 +12,10 @@ export function RegistrationSuccess() {
     const tick = window.setInterval(() => {
       setRemaining(Math.max(0, deadline - Date.now()));
     }, 100);
-    const redirect = window.setTimeout(() => window.location.replace("/login"), redirectDelay);
+    const redirect = window.setTimeout(
+      () => window.location.replace("/login"),
+      redirectDelay,
+    );
     return () => {
       window.clearInterval(tick);
       window.clearTimeout(redirect);
@@ -20,19 +23,39 @@ export function RegistrationSuccess() {
   }, []);
 
   return (
-    <section className="signup registration-success" aria-labelledby="success-title">
-      <span className="success-mark" aria-hidden="true">✓</span>
-      <h1 id="success-title" ref={heading} tabIndex={-1} aria-describedby="redirect-info">
+    <section
+      className="signup registration-success"
+      aria-labelledby="success-title"
+    >
+      <span className="success-mark" aria-hidden="true">
+        ✓
+      </span>
+      <h1
+        id="success-title"
+        ref={heading}
+        tabIndex={-1}
+        aria-describedby="redirect-info"
+      >
         Account <em>created.</em>
       </h1>
-      <p className="intro" id="redirect-info">Your estimator profile is ready. We’ll take you to sign in in five seconds.</p>
+      <p className="intro" id="redirect-info">
+        Your estimator profile is ready. We’ll take you to sign in in five
+        seconds.
+      </p>
       <div className="redirect-caption" aria-hidden="true">
         <span>Opening sign-in page</span>
         <span>{Math.ceil(remaining / 1000)}s</span>
       </div>
-      <progress className="redirect-progress" aria-label="Time until sign-in" max={redirectDelay} value={remaining}
-        aria-valuetext={Math.ceil(remaining / 1000) + " seconds remaining"} />
-      <a className="success-link" href="/login">Sign in now <span aria-hidden="true">→</span></a>
+      <progress
+        className="redirect-progress"
+        aria-label="Time until sign-in"
+        max={redirectDelay}
+        value={remaining}
+        aria-valuetext={Math.ceil(remaining / 1000) + " seconds remaining"}
+      />
+      <a className="success-link" href="/login">
+        Sign in now <span aria-hidden="true">→</span>
+      </a>
     </section>
   );
 }
