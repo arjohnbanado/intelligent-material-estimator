@@ -29,3 +29,7 @@ def current_user(
             if user and user.is_active:
                 return user
     raise HTTPException(401, "Sign in to continue.", headers={"Cache-Control": "no-store"})
+
+
+Database = Annotated[Session, Depends(get_db)]
+ActiveUser = Annotated[User, Depends(current_user)]

@@ -1,18 +1,12 @@
-from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy.orm import Session
 
-from database import get_db
-from dependencies.auth import current_user, require_ui_request
+from dependencies.auth import ActiveUser, Database, require_ui_request
 from schemas.project import ProjectCreate, ProjectResponse
 from services import project_service
-from models.user import User
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
-Database = Annotated[Session, Depends(get_db)]
-ActiveUser = Annotated[User, Depends(current_user)]
 
 
 @router.get("", response_model=list[ProjectResponse])
