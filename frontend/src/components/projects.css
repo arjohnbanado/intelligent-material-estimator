@@ -432,3 +432,17 @@
 .drawing-issue-file { font-family: var(--mono); font-size: .75rem; margin-top: .25rem; }
 .drawing-issue-reason { border-top: 1px solid var(--rule); margin-top: .9rem; padding-top: .9rem; line-height: 1.5; }
 .drawing-issue .submit { margin: 1rem 0 0; gap: .75rem; }
+.bom-results { display: grid; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); gap: 1rem; align-items: start; }
+.bom-results .project-panel { padding: clamp(1.2rem, 3vw, 2rem); min-width: 0; }
+.bom-results p { margin-top: .8rem; white-space: pre-line; overflow-wrap: anywhere; }
+.bom-table-scroll { margin-top: 1rem; overflow-x: auto; }
+.bom-table-scroll table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.bom-table-scroll th, .bom-table-scroll td { text-align: left; padding: .8rem; border-bottom: 1px solid var(--rule); }
+.bom-table-scroll th { background: #efefe6; font-size: .8rem; color: #465241; }
+.bom-generate { grid-row: 6; }
+.plan-panel:has(.bom-generate) { grid-template-rows: auto 1.5rem minmax(3rem,auto) clamp(18rem,50vh,38rem) minmax(2.4rem,auto) auto; }
+.bom-generate .submit { gap: .6rem; margin-bottom: .35rem; }
+.bom-spinner { width: 1rem; height: 1rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: bom-spin .85s linear infinite; }
+@keyframes bom-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bom-spinner { animation: none; } }
+@media (max-width: 760px) { .bom-results { grid-template-columns: 1fr; gap: 0; } }

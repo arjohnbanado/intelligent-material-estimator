@@ -3,6 +3,7 @@ import { planRequest, planUrl, type FloorPlan } from "../api/floorPlans";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { FloorPlanViewer } from "./FloorPlanViewer";
 import { DrawingScan, DrawingUploadIssue } from "./DrawingFeedback";
+import { generateBom } from "../api/boms";
 
 export function FloorPlanPanel({ projectId }: { projectId: string }) {
   const url = planUrl(projectId);
@@ -12,6 +13,8 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
   const [filename, setFilename] = useState("");
   const [removing, setRemoving] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -37,12 +40,32 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
         error instanceof Error ? error.message : "Upload failed. Try again.");
     } finally { setState("ready"); }
   }
+  async function generate() {
+    if (!plan || generating) return;
+    setGenerating(true);
+    setGenerationError("");
+    try {
+      const bom = await generateBom(url, plan.id);
+      setPlan(null);
+      window.location.assign("/boms/" + bom.id);
+    } catch (error) {
+      setGenerationError(error instanceof Error && !(error instanceof TypeError) ? error.message : "Connection interrupted. Retry generation or check BOM history.");
+    } finally {
+      setGenerating(false);
+    }
+  }
   return <section className="project-panel plan-panel">
-    <header><h2>Floor plan</h2>{plan && <button aria-label="Remove floor plan" title="Remove floor plan" onClick={() => setRemoving(true)}>×</button>}</header>
+    <header><h2>Floor plan</h2>{plan && <button disabled={generating} aria-label="Remove floor plan" title="Remove floor plan" onClick={() => setRemoving(true)}>×</button>}</header>
     {plan ? <>
       <p className="drawing-name">{plan.filename}</p>
-      <FloorPlanViewer key={plan.id} projectId={projectId} plan={plan} />
-      <button className="submit" disabled title="BOM generation is coming later">Generate BOM</button>
+      <FloorPlanViewer key={plan.id} source={url + "/" + plan.id} plan={plan} />
+      <div className="bom-generate">
+        <button className="submit" disabled={generating} onClick={generate}>
+          {generating && <span className="bom-spinner" aria-hidden="true" />}
+          {generating ? "Generating BOM…" : "Generate BOM"}
+        </button>
+        <p className="field-error" role="alert">{generationError}</p>
+      </div>
     </> : <div className="drawing-prompt drawing-empty">
       {state === "unavailable" ? <><p>Couldn’t load the project drawing.</p><button onClick={() => setAttempt(attempt + 1)}>Retry</button></> :
        state === "checking" ? <DrawingScan /> :
@@ -58,7 +81,7 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
       confirmLabel="Remove drawing" pendingLabel="Removing…" failureMessage="Couldn’t remove the drawing. Refresh and try again."
       onClose={() => setRemoving(false)} onConfirm={async () => {
         await planRequest(url + "/" + plan.id, { method: "DELETE", headers: { "X-Requested-With": "SpecPlan" } });
-        setPlan(null); setMessage("");
+        setPlan(null); setMessage(""); setGenerationError("");
       }} />}
   </section>;
 }

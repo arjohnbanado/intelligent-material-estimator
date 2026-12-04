@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { planUrl, type FloorPlan } from "../api/floorPlans";
+import type { FloorPlan } from "../api/floorPlans";
 
-export function FloorPlanViewer({ projectId, plan }: { projectId: string; plan: FloorPlan }) {
+export function FloorPlanViewer({ source, plan }: { source: string; plan: FloorPlan }) {
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState(false);
@@ -41,7 +41,7 @@ export function FloorPlanViewer({ projectId, plan }: { projectId: string; plan: 
       onLostPointerCapture={() => { drag.current = null; }}>
       {failed ? <div className="drawing-prompt">Preview unavailable. <button onClick={() => { setRetry(retry + 1); setFailed(false); }}>Retry preview</button></div> :
         <img alt={`${plan.filename}, page ${page}`} draggable={false} onError={() => setFailed(true)}
-          src={`${planUrl(projectId)}/${plan.id}/pages/${page}?v=${retry}`}
+          src={`${source}/pages/${page}?v=${retry}`}
           style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }} />}
     </div>
     <small>Zoom in to pan. Drag or swipe to move around the drawing.</small>

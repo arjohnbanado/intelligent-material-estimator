@@ -20,28 +20,16 @@ Table floor_plans {
   content bytea [not null]
 }
 
-// Proposed BOM history tables.
-Table bom_runs {
+// Immutable per-user record. The id is the original drawing UUID.
+Table boms {
   id uuid [pk]
-  project_id uuid [not null, ref: > projects.id]
-  generated_at timestamptz [not null]
-  rules_version varchar [not null]
-}
-
-// A run may combine several floors. Snapshot the scale, devices and cable paths used.
-Table bom_run_inputs {
-  run_id uuid [not null, ref: > bom_runs.id]
-  floor_plan_id uuid [not null, ref: > floor_plans.id]
-  layout_snapshot jsonb [not null]
-  indexes {
-    (run_id, floor_plan_id) [pk]
-  }
-}
-
-Table bom_items {
-  id uuid [pk]
-  run_id uuid [not null, ref: > bom_runs.id]
-  description varchar [not null]
-  quantity decimal [not null]
-  unit varchar [not null]
+  owner_id uuid [not null, ref: > users.id]
+  project_id uuid [not null]
+  project_name varchar(120) [not null]
+  filename varchar(255) [not null]
+  pages int [not null]
+  content bytea [not null]
+  rows json [not null]
+  summary text [not null]
+  created_at timestamptz [not null]
 }
