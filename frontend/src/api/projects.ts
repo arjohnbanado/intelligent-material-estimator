@@ -1,3 +1,4 @@
+import { sessionFetch } from "./sessionFetch";
 export type Project = {
   id: string;
   name: string;
@@ -6,8 +7,7 @@ export type Project = {
 };
 
 async function requestProjects(options: RequestInit, path = "") {
-  const response = await fetch("/api/projects" + path, { cache: "no-store", ...options });
-  if (response.status === 401) window.dispatchEvent(new Event("session-expired"));
+  const response = await sessionFetch("/api/projects" + path, { cache: "no-store", ...options }, true);
   if (!response.ok) throw new Error("Project request failed");
   if (response.status !== 204) return response.json();
 }

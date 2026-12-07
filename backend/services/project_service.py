@@ -4,6 +4,8 @@ from uuid import UUID
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from services import drawing_storage
+from models.floor_plan import FloorPlan
 from models.project import Project
 from schemas.project import ProjectCreate, ProjectResponse
 
@@ -41,7 +43,12 @@ def update_project(db: Session, owner_id: UUID, project_id: UUID, data: ProjectC
 
 
 def delete_project(db: Session, owner_id: UUID, project_id: UUID) -> bool:
-    statement = delete(Project).where(Project.owner_id == owner_id, Project.id == project_id)
-    deleted_id = db.scalar(statement.returning(Project.id))
+    project = db.scalar(select(Project).where(Project.owner_id == owner_id, Project.id == project_id).with_for_update())
+    if project is None:
+        return False
+    key = db.scalar(delete(FloorPlan).where(FloorPlan.project_id == project_id).returning(FloorPlan.storage_key))
+    db.delete(project)
     db.commit()
-    return deleted_id is not None
+    if key:
+        drawing_storage.discard(key)
+    return True

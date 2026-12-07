@@ -1,19 +1,24 @@
-export function DrawingScan() {
+import { useEffect, useRef } from "react";
+import { DrawingFileInfo } from "./DrawingFileInfo";
+
+export function DrawingScan({ preview }: { preview?: File }) {
   return (
-    <div className="drawing-scan" role="status">
+    <>
+      {preview ? <DrawingThumbnail file={preview} scanning /> : (
       <svg aria-hidden="true" width="88" height="76" viewBox="0 0 88 76" fill="none">
         <rect x="13" y="6" width="62" height="64" rx="6" fill="#fffdf6" stroke="#bebfac" />
         <g stroke="#65705f" strokeWidth="2" strokeLinejoin="round">
           <path d="M25 18h38v36H48m-8 0H25V18Zm22 0v17h16M25 39h12v15" />
           <path d="M25 61h11m5 0h12" opacity=".5" />
         </g>
-        <g className="drawing-scan-line">
+        <g className="scan-icon-line">
           <rect x="9" y="16" width="70" height="6" rx="3" fill="#bb542d" opacity=".14" />
           <path d="M10 19h68" stroke="#b64c27" strokeWidth="2" strokeLinecap="round" />
         </g>
       </svg>
-      <span>Reviewing drawing…</span>
-    </div>
+      )}
+      <span className="drawing-scan" role="status">Reviewing drawing…</span>
+    </>
   );
 }
 
@@ -21,10 +26,11 @@ type FeedbackProps = {
   file: File;
   showPreview: boolean;
   message: string;
+  onRetry?: () => void;
   onChoose: () => void;
 };
 
-export function DrawingUploadIssue({ file, showPreview, message, onChoose }: FeedbackProps) {
+export function DrawingUploadIssue({ file, showPreview, message, onRetry, onChoose }: FeedbackProps) {
   return (
     <div className="drawing-issue">
       {showPreview && <DrawingThumbnail file={file} />}
@@ -36,17 +42,19 @@ export function DrawingUploadIssue({ file, showPreview, message, onChoose }: Fee
             <circle cx="12" cy="17" r="1.2" fill="white" />
           </svg>
         </span>
-        <h3>Let’s try that upload again</h3>
-        <p className="drawing-issue-file">{file.name}</p>
+        <h3>{onRetry ? "Your upload was interrupted" : "This drawing couldn’t be uploaded"}</h3>
+        {!showPreview && <p className="drawing-issue-file">{file.name}</p>}
         <p className="drawing-issue-reason">{message}</p>
       </div>
-      <UploadDrawingButton onChoose={onChoose} />
+      <div className="drawing-issue-actions">
+        {onRetry && <button type="button" className="submit" onClick={onRetry}>Retry</button>}
+        <UploadDrawingButton onChoose={onChoose} secondary={!!onRetry} />
+      </div>
     </div>
   );
 }
-import { useEffect, useRef } from "react";
 
-export function DrawingThumbnail({ file }: { file: File }) {
+function DrawingThumbnail({ file, scanning = false }: { file: File; scanning?: boolean }) {
   const image = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const element = image.current!;
@@ -55,12 +63,22 @@ export function DrawingThumbnail({ file }: { file: File }) {
     element.src = url;
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  return <img className="drawing-thumbnail" ref={image} alt={`Selected image: ${file.name}`}
-    onError={event => { event.currentTarget.hidden = true; }} />;
+  const size = file.size < 1024 * 1024
+    ? `${Math.max(1, Math.round(file.size / 1024))} KiB`
+    : `${(file.size / (1024 * 1024)).toFixed(1)} MiB`;
+  return <figure className="drawing-attachment">
+    <div className="attachment-preview">
+      <span className={scanning ? "thumbnail-sheet is-scanning" : "thumbnail-sheet"}>
+        <img ref={image} alt={`Selected image: ${file.name}`}
+          onError={event => { event.currentTarget.hidden = true; }} />
+      </span>
+    </div>
+    <figcaption><DrawingFileInfo filename={file.name} detail={size} /></figcaption>
+  </figure>;
 }
 
-export function UploadDrawingButton({ onChoose }: { onChoose: () => void }) {
-  return <button type="button" className="submit" onClick={onChoose}>
+export function UploadDrawingButton({ onChoose, secondary = false }: { onChoose: () => void; secondary?: boolean }) {
+  return <button type="button" className={secondary ? undefined : "submit"} onClick={onChoose}>
     Upload floor plan <span aria-hidden="true">↑</span>
   </button>;
 }

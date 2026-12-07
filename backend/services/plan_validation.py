@@ -1,5 +1,6 @@
 """Decode drawing sheets locally and ask Ollama for structured visual evidence."""
 import base64
+import logging
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
@@ -13,9 +14,11 @@ from prompts.drawings import VALIDATE_SHEET
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 12
+REVIEW_EDGE = 960
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
 pdf_lock = Lock()  # MuPDF documents must not be accessed concurrently across threads.
 vision_slot = Lock()
+logger = logging.getLogger(__name__)
 
 
 class DrawingError(ValueError):
@@ -59,30 +62,43 @@ def render_sheet(data: bytes, filename: str, index: int, edge: int) -> tuple[int
 
 
 def inspect_sheet(client: httpx.Client, png: bytes) -> SheetBlocks:
-    try:
-        response = client.post("http://localhost:11434/api/chat", json={
+    for context_size in (4096, 8192):
+        payload = {
             "model": "qwen2.5vl:3b", "stream": False, "format": SheetBlocks.model_json_schema(),
-            "options": {"temperature": 0, "num_ctx": 2048, "num_predict": 64},
+            "options": {"temperature": 0, "num_ctx": context_size, "num_predict": 64},
             "messages": [{"role": "user", "content": VALIDATE_SHEET, "images": [base64.b64encode(png).decode("ascii")]}],
-        })
-        response.raise_for_status()
-        return SheetBlocks.model_validate_json(response.json()["message"]["content"])
-    except httpx.TimeoutException as exc:
-        raise DrawingError("The local vision check timed out. Give Ollama time to load the model, then retry.", 503) from exc
-    except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-        raise DrawingError("The local vision check could not finish. Check Ollama and qwen2.5vl:3b, then retry.", 503) from exc
+        }
+        try:
+            response = client.post("http://localhost:11434/api/chat", json=payload)
+            if response.status_code == 400 and "exceeds the available context size" in response.text.lower():
+                logger.warning("Drawing review exceeded the %d-token context", context_size)
+                if context_size == 4096:
+                    continue
+                raise DrawingError("This drawing is too detailed to review in one image. Upload a copy focused on the floor plan and its symbol key.")
+            response.raise_for_status()
+            return SheetBlocks.model_validate_json(response.json()["message"]["content"])
+        except DrawingError:
+            raise
+        except httpx.TimeoutException as exc:
+            logger.warning("Drawing review timed out (%s)", type(exc).__name__)
+            raise DrawingError("Checking your drawing took longer than expected. Try again in a moment.", 503) from exc
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("Drawing review failed (%s, HTTP %s)", type(exc).__name__,
+                           exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else
+                           "unavailable" if isinstance(exc, httpx.RequestError) else "200")
+            raise DrawingError("We couldn’t finish checking your drawing. Try again in a moment.", 503) from exc
 
 
 def validate_drawing(data: bytes, filename: str) -> int:
-    count, sheet = render_sheet(data, filename, 0, 1280)
+    count, sheet = render_sheet(data, filename, 0, REVIEW_EDGE)
     if not vision_slot.acquire(blocking=False):
         raise DrawingError("Another drawing is being checked. Try again shortly.", 429)
     try:
         floor_plan = legend = False
-        with httpx.Client(timeout=httpx.Timeout(300, connect=5), trust_env=False) as client:
+        with httpx.Client(timeout=httpx.Timeout(600, connect=5), trust_env=False) as client:
             for i in range(count):
                 if i:
-                    _, sheet = render_sheet(data, filename, i, 1280)
+                    _, sheet = render_sheet(data, filename, i, REVIEW_EDGE)
                 blocks = inspect_sheet(client, sheet)
                 floor_plan |= blocks.floor_plan
                 legend |= blocks.legend

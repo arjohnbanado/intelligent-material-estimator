@@ -19,9 +19,15 @@ class SheetMaterials(BaseModel):
     rows: list[MaterialRow]
 
 
+class BomRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
 class BomEntry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
+    display_name: str | None
     project_name: str
     filename: str
     pages: int

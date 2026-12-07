@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from services.drawing_storage import StorageError
 from routers.users import router as users_router
 from routers.auth import router as auth_router
 from routers.projects import router as projects_router
@@ -20,6 +21,11 @@ app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(floor_plans_router)
 app.include_router(boms_router)
+
+
+@app.exception_handler(StorageError)
+async def storage_error_handler(request, exc: StorageError):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(RequestValidationError)

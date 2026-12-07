@@ -1,6 +1,9 @@
 import base64
 import hashlib
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -18,6 +21,8 @@ from models.user import User
 
 class CookieAuthTest(unittest.TestCase):
     def setUp(self):
+        root = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.object(settings, "drawing_storage_dir", Path(root)))
         self.engine = create_engine("sqlite://", poolclass=StaticPool,
                                     connect_args={"check_same_thread": False})
 

@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useEffect, useState, useLayoutEffect, useRef } from "react";
+import { resumeUploads } from "../api/floorPlanUploads";
 import { getSession, signOut } from "../api/auth";
 import { Header } from "./Header";
 import { bomRoute } from "../bomRoute";
@@ -12,6 +13,7 @@ export function WorkspaceShell() {
   const project = useMatch("/projects/:id");
   const bomPage = useMatch("/boms/:id?");
   const projectId = project?.params.id ?? (bomPage && new URLSearchParams(location.search).get("project"));
+  const history = useMatch("/boms");
   const hasSidebar = Boolean(project || bomPage);
   const pane = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { pane.current?.scrollTo(0, 0); }, [location.key]);
@@ -24,7 +26,10 @@ export function WorkspaceShell() {
     setError("");
     getSession(controller.signal).then(user => {
       if (controller.signal.aborted) return;
-      if (user) setName(user.name);
+      if (user) {
+        setName(user.name);
+        void resumeUploads().catch(() => setError("Couldn?t restore pending uploads. Check browser storage and retry."));
+      }
       else navigate("/login", { replace: true });
     }).catch(() => { if (!controller.signal.aborted) setError("Couldn’t check your session."); });
     const expired = () => navigate("/login", { replace: true });
@@ -47,14 +52,14 @@ export function WorkspaceShell() {
         </button>
       </div>
     </Header>
-    <div className={`workspace-body${hasSidebar ? " with-sidebar" : ""}${project ? " in-project" : ""}`}>
+    <div className={`workspace-body${hasSidebar ? " with-sidebar" : ""}${project || history ? " in-project" : ""}`}>
       {hasSidebar && <nav className="workspace-sidebar" aria-label={projectId ? "Project" : "Workspace"}>
         <Link className="back-link" to="/projects">
           <WorkspaceIcon name="back" />
           Back to projects
         </Link>
-        {projectId && <NavLink to={"/projects/" + encodeURIComponent(projectId)}><WorkspaceIcon name="plan" />Floor plan</NavLink>}
-        {projectId && <NavLink to={bomRoute(projectId)}><WorkspaceIcon name="history" />BOM history</NavLink>}
+        {projectId && <NavLink to={"/projects/" + encodeURIComponent(projectId)}><WorkspaceIcon name="plan" />Generate</NavLink>}
+        {projectId && <NavLink to={bomRoute(projectId)}><WorkspaceIcon name="history" />BOMs</NavLink>}
       </nav>}
       <div ref={pane} className="workspace-page">
         {error && <p role="alert" className="notice">{error} <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>}
