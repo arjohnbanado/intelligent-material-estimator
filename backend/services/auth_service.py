@@ -5,7 +5,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.security import (
-    create_access_token,
     hash_password,
     verify_password,
 )
@@ -67,7 +66,7 @@ def register_user(
 def authenticate_user(
     db: Session,
     data: UserLogin,
-) -> str:
+) -> User:
     email = str(data.email).strip().lower()
 
     user = db.scalar(
@@ -94,7 +93,4 @@ def authenticate_user(
     if user.password_hash.startswith("pbkdf2_sha256$"):
         user.password_hash = hash_password(data.password)
 
-    db.commit()
-    db.refresh(user)
-
-    return create_access_token(user.id)
+    return user

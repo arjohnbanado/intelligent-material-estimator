@@ -21,7 +21,7 @@ SpecPlan turns site drawings into bills of materials. The main workflow is to op
 
 - Use React Hook Form for input validation, place feedback by the relevant field or action, and reserve space for errors. Use dialogs for project creation and editing, and the shared confirmation dialog for destructive actions.
 - Match loading skeletons to the content they replace. During a pending operation, disable duplicate submissions and show progress. Registration success uses a five-second countdown before returning to login.
-- Keep the upload panel footprint stable across selection, checking, rejection, and preview. Use consistent upload button wording and friendly guidance. Keep the selected image visible when a preview is available. Preserve pan, zoom, and fit controls on the drawing and BOM reference views.
+- Let the upload panel fill the available space as its minimum size. Taller feedback expands the panel and scrolls with the main pane. Use consistent upload button wording and friendly guidance. Keep the selected image visible when a preview is available. Preserve pan, zoom, and fit controls on the drawing and BOM reference views.
 - Validate file type and size before drawing analysis. The local vision workflow checks for a floor plan and symbol legend. Keep BOM columns extensible, explain empty estimates, and retain the source drawing with its generated record.
 
 ## Verification

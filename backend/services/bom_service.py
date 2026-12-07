@@ -4,14 +4,15 @@ from decimal import Decimal
 from uuid import UUID
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from services import drawing_storage
 from models.bom import Bom
 from models.floor_plan import FloorPlan
 from models.project import Project
 from prompts.drawings import EXTRACT_MATERIALS, SUMMARIZE_BOM
-from schemas.bom import MaterialRow, SheetMaterials
+from schemas.bom import BomEntry, MaterialRow, SheetMaterials
 from services.plan_validation import DrawingError, render_sheet, vision_slot
 
 
@@ -51,10 +52,28 @@ def infer_materials(content: bytes, filename: str, pages: int):
                     row.quantity = float(Decimal(str(materials[key].quantity)) + Decimal(str(row.quantity)))
                 materials[key] = row
         rows = [row.model_dump() for row in materials.values()]
-        summary = chat("qwen2.5:3b", [
+        messages = [
             {"role": "system", "content": SUMMARIZE_BOM},
-            {"role": "user", "content": json.dumps({"observations": observations, "rows": rows})},
-        ])
+            {"role": "user", "content": json.dumps({"rows": rows} if rows else {"rows": [], "observations": observations})},
+        ]
+        if rows:
+            summary = chat("qwen2.5:3b", messages)
+        else:
+            # An empty estimate has no item evidence. Keep its description grounded
+            # in an actual sheet observation, even if the text model adds details.
+            choices = list(dict.fromkeys(observations))
+            selection = chat("qwen2.5:3b", messages, format={
+                "type": "object", "properties": {"observation": {"type": "string", "enum": choices}},
+                "required": ["observation"],
+            })
+            try:
+                observation = json.loads(selection)["observation"]
+            except (ValueError, KeyError, TypeError):
+                observation = None
+            summary = (observation if observation in choices else choices[0]) + (
+                " To estimate materials, each item needs an identifiable symbol or label "
+                "and a count or measurement with a unit."
+            )
         return rows, summary
 
 
@@ -69,6 +88,25 @@ def find_bom(db: Session, owner_id: UUID, bom_id: UUID):
     return db.scalar(select(Bom).where(Bom.id == bom_id, Bom.owner_id == owner_id))
 
 
+def rename_bom(db: Session, owner_id: UUID, bom_id: UUID, name: str) -> BomEntry | None:
+    bom = db.scalar(update(Bom).where(Bom.id == bom_id, Bom.owner_id == owner_id)
+                    .values(display_name=name).returning(Bom))
+    if bom is None:
+        return None
+    entry = BomEntry.model_validate(bom)
+    db.commit()
+    return entry
+
+
+def delete_bom(db: Session, owner_id: UUID, bom_id: UUID) -> bool:
+    key = db.scalar(delete(Bom).where(Bom.id == bom_id, Bom.owner_id == owner_id).returning(Bom.storage_key))
+    if key is None:
+        return False
+    db.commit()
+    drawing_storage.discard(key)
+    return True
+
+
 def generate(db: Session, owner_id: UUID, project_id: UUID, plan_id: UUID) -> Bom:
     existing = find_bom(db, owner_id, plan_id)
     if existing and existing.project_id == project_id:
@@ -78,7 +116,8 @@ def generate(db: Session, owner_id: UUID, project_id: UUID, plan_id: UUID) -> Bo
     if record is None:
         raise DrawingError("This drawing is unavailable. Refresh the project.", 404)
     plan, project_name = record
-    content, filename, pages = plan.content, plan.filename, plan.pages
+    source_key, filename, pages = plan.storage_key, plan.filename, plan.pages
+    content = drawing_storage.read(source_key)
     db.rollback()
     if not vision_slot.acquire(blocking=False):
         raise DrawingError("The local AI is busy. Please retry shortly.", 429)
@@ -91,10 +130,14 @@ def generate(db: Session, owner_id: UUID, project_id: UUID, plan_id: UUID) -> Bo
             if existing:
                 return existing
             raise DrawingError("The drawing changed during generation. Refresh the project.", 409)
+        archive_key = drawing_storage.object_key("bom-references", project_id, plan_id, filename)
         bom = Bom(id=plan_id, project_id=project_id, owner_id=owner_id, project_name=project_name,
-                  filename=filename, pages=pages, content=content, rows=rows, summary=summary)
+                  filename=filename, pages=pages, storage_key=archive_key, rows=rows, summary=summary)
         db.add(bom)
+        db.flush()
+        drawing_storage.write(archive_key, content)
         db.commit()
+        drawing_storage.discard(source_key)
         return bom
     finally:
         vision_slot.release()

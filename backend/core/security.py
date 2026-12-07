@@ -38,8 +38,8 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: UUID) -> str:
-    now = datetime.now(timezone.utc)
+def create_access_token(user_id: UUID, family_id: UUID, token_id: UUID, issued_at: datetime) -> str:
+    now = issued_at.replace(tzinfo=timezone.utc)
 
     expires_at = now + timedelta(
         minutes=settings.jwt_access_token_expire_minutes
@@ -47,6 +47,8 @@ def create_access_token(user_id: UUID) -> str:
 
     payload = {
         "sub": str(user_id),
+        "sid": str(family_id),
+        "jti": str(token_id),
         "iat": now,
         "exp": expires_at,
     }
@@ -58,14 +60,14 @@ def create_access_token(user_id: UUID) -> str:
     )
 
 
-def decode_access_token(token: str) -> UUID:
+def decode_access_token(token: str) -> tuple[UUID, UUID]:
     payload = jwt.decode(
         token,
         settings.jwt_secret_key.get_secret_value(),
         algorithms=[ALGORITHM],
         options={
-            "require": ["sub", "iat", "exp"],
+            "require": ["sub", "sid", "iat", "exp"],
         },
     )
 
-    return UUID(payload["sub"])
+    return UUID(payload["sub"]), UUID(payload["sid"])

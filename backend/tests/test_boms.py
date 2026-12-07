@@ -22,6 +22,7 @@ class BomWorkflowTest(TestCase):
         Image.new("RGB", (32, 24)).save(out, "PNG")
         with patch("services.floor_plan_service.validate_drawing", return_value=1):
             plan = self.client.post(self.url + "?filename=test.png", headers=self.headers, content=out.getvalue()).json()
+        self.original = out.getvalue()
         self.generate = self.url + "/" + plan["id"] + "/bom"
 
     def test_empty_result_archived_and_retry_idempotent(self):
@@ -30,6 +31,10 @@ class BomWorkflowTest(TestCase):
             self.assertEqual(result.status_code, 200)
             self.assertEqual(self.client.post(self.generate, headers=self.headers).json(), result.json())
             infer.assert_called_once()
+        from config import settings
+        self.assertEqual(list(settings.drawing_storage_dir.glob("floor-plans/*/*")), [])
+        [archive] = settings.drawing_storage_dir.glob("bom-references/*/*")
+        self.assertEqual(archive.read_bytes(), self.original)
         self.assertIsNone(self.client.get(self.url).json())
         entry = result.json()
         self.assertEqual(self.client.get("/api/boms").json(), [entry])
@@ -47,6 +52,34 @@ class BomWorkflowTest(TestCase):
         self.assertEqual(self.client.get(path).status_code, 404)
         self.assertEqual(self.client.get(path + "/pages/1").status_code, 404)
 
+    def test_edit_name_and_delete_archived_drawing(self):
+        from config import settings
+        with patch("services.bom_service.infer_materials", return_value=([], "Original summary.")):
+            record = self.client.post(self.generate, headers=self.headers).json()
+        path = "/api/boms/" + record["id"]
+        [archive] = settings.drawing_storage_dir.glob("bom-references/*/*")
+        rename = {"display_name": "  West wing  "}
+        self.assertEqual(self.client.patch(path, json=rename).status_code, 403)
+        self.assertEqual(self.client.delete(path).status_code, 403)
+        for invalid in ({"display_name": " "}, {**rename, "filename": "other.png"}, {**rename, "rows": []}):
+            self.assertEqual(self.client.patch(path, headers=self.headers, json=invalid).status_code, 422)
+        self.assertEqual(self.client.patch(path, headers=self.headers, json=rename).json()["display_name"], "West wing")
+        detail = self.client.get(path).json()
+        self.assertEqual(detail["filename"], record["filename"])
+        self.assertEqual(detail["summary"], "Original summary.")
+        self.assertEqual(archive.read_bytes(), self.original)
+
+        other = {"email": "other@example.com", "password": "Example1!"}
+        self.client.post("/api/users", json={**other, "name": "Other", "company": "Test"})
+        self.client.post("/api/auth/login", headers=self.headers, json=other)
+        self.assertEqual(self.client.patch(path, headers=self.headers, json=rename).status_code, 404)
+        self.assertEqual(self.client.delete(path, headers=self.headers).status_code, 404)
+        self.client.post("/api/auth/login", headers=self.headers, json={"email": "test@example.com", "password": "Example1!"})
+        self.assertEqual(self.client.delete(path, headers=self.headers).status_code, 204)
+        self.assertFalse(archive.exists())
+        self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(self.client.get(self.project_history).json(), [])
+
     def test_failure_preserves_source_and_retry_succeeds(self):
         with patch("services.bom_service.infer_materials", side_effect=DrawingError("Model unavailable", 503)):
             self.assertEqual(self.client.post(self.generate, headers=self.headers).status_code, 503)
@@ -58,3 +91,29 @@ class BomWorkflowTest(TestCase):
         detail = self.client.get("/api/boms/" + entry["id"]).json()
         self.assertEqual(detail["rows"], rows)
         self.assertEqual(detail["summary"], "Two cameras.")
+
+class BomPromptTest(TestCase):
+    @patch("services.bom_service.render_sheet", return_value=(1, b"sheet"))
+    @patch("services.bom_service.httpx.Client")
+    def test_summary_uses_only_row_evidence_or_a_supplied_observation(self, client, _render):
+        import json
+        from unittest.mock import Mock
+        from services.bom_service import infer_materials
+
+        observation = "The drawing shows a floor plan with a symbol key."
+        row = {"category": "Intrusion detection", "item": "Motion detector", "quantity": 3, "unit": "pcs"}
+        for rows in ([row], []):
+            with self.subTest(populated=bool(rows)):
+                post = client.return_value.__enter__.return_value.post
+                extraction = json.dumps({"rows": rows, "observation": observation})
+                summary = "The estimate lists three motion detectors." if rows else '{"observation":"A made-up device."}'
+                post.side_effect = [Mock(json=lambda value=value: {"message": {"content": value}}) for value in (extraction, summary)]
+                _, result = infer_materials(b"file", "example.png", 1)
+                payload = json.loads(post.call_args.kwargs["json"]["messages"][-1]["content"])
+                if rows:
+                    self.assertEqual(payload, {"rows": rows})
+                    self.assertEqual(result, summary)
+                else:
+                    self.assertEqual(payload["observations"], [observation])
+                    self.assertTrue(result.startswith(observation))
+                    self.assertNotIn("made-up", result)

@@ -17,7 +17,7 @@ Table floor_plans {
   project_id uuid [unique, not null, ref: - projects.id]
   filename varchar(255) [not null]
   pages int [not null]
-  content bytea [not null]
+  storage_key varchar(255) [not null, unique]
 }
 
 // Immutable per-user record. The id is the original drawing UUID.
@@ -26,9 +26,10 @@ Table boms {
   owner_id uuid [not null, ref: > users.id]
   project_id uuid [not null]
   project_name varchar(120) [not null]
+  display_name varchar(255)
   filename varchar(255) [not null]
   pages int [not null]
-  content bytea [not null]
+  storage_key varchar(255) [not null, unique]
   rows json [not null]
   summary text [not null]
   created_at timestamptz [not null]
