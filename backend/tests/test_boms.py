@@ -16,6 +16,7 @@ class BomWorkflowTest(TestCase):
         self.headers = fixture.headers
         self.assertEqual(fixture.login().status_code, 204)
         project = self.client.post("/api/projects", headers=self.headers, json={"name": "Test site"}).json()
+        self.project_history = "/api/boms?project_id=" + project["id"]
         self.url = "/api/projects/" + project["id"] + "/floor-plan"
         out = BytesIO()
         Image.new("RGB", (32, 24)).save(out, "PNG")
@@ -32,6 +33,9 @@ class BomWorkflowTest(TestCase):
         self.assertIsNone(self.client.get(self.url).json())
         entry = result.json()
         self.assertEqual(self.client.get("/api/boms").json(), [entry])
+        self.assertEqual(self.client.get(self.project_history).json(), [entry])
+        another = self.client.post("/api/projects", headers=self.headers, json={"name": "Second site"}).json()
+        self.assertEqual(self.client.get("/api/boms", params={"project_id": another["id"]}).json(), [])
         path = "/api/boms/" + entry["id"]
         self.assertEqual(self.client.get(path).json()["rows"], [])
         self.assertTrue(self.client.get(path + "/pages/1").content.startswith(b"\x89PNG"))
@@ -39,6 +43,7 @@ class BomWorkflowTest(TestCase):
         self.client.post("/api/users", json={**other, "company": "Other", "name": "Other"})
         self.client.post("/api/auth/login", headers=self.headers, json=other)
         self.assertEqual(self.client.get("/api/boms").json(), [])
+        self.assertEqual(self.client.get(self.project_history).json(), [])
         self.assertEqual(self.client.get(path).status_code, 404)
         self.assertEqual(self.client.get(path + "/pages/1").status_code, 404)
 

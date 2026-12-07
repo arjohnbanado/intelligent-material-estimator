@@ -88,7 +88,10 @@ def validate_drawing(data: bytes, filename: str) -> int:
                 legend |= blocks.legend
                 if floor_plan and legend:
                     return count
-        missing = " and ".join(label for label, found in (("floor plan", floor_plan), ("symbol legend", legend)) if not found)
-        raise DrawingError(f"Couldn’t identify the {missing}. Upload a clearer drawing containing both blocks.")
+        if floor_plan:
+            raise DrawingError("We found the floor plan. Please choose a version with a readable symbol legend (the key that explains the symbols).")
+        if legend:
+            raise DrawingError("We found the symbol key. Please choose a drawing that also shows the floor plan so we can see the room layout.")
+        raise DrawingError("We couldn’t find a floor plan and symbol legend in this file. Choose a drawing that shows the room layout and a key explaining its symbols.")
     finally:
         vision_slot.release()

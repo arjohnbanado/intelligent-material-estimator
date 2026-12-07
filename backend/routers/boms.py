@@ -20,9 +20,9 @@ def generate(project_id: UUID, plan_id: UUID, db: Database, user: ActiveUser):
 
 
 @router.get("/boms", response_model=list[BomEntry])
-def history(db: Database, user: ActiveUser, response: Response):
+def history(db: Database, user: ActiveUser, response: Response, project_id: UUID | None = None):
     response.headers["Cache-Control"] = "no-store"
-    return bom_service.history(db, user.id)
+    return bom_service.history(db, user.id, project_id)
 
 
 @router.get("/boms/{bom_id}", response_model=BomDetail)

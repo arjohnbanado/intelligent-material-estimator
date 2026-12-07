@@ -1,6 +1,8 @@
+import { useNavigate } from "react-router-dom";
 import { FloorPlanPanel } from "./FloorPlanPanel";
 import type { Project } from "../api/projects";
 import { ProjectActions } from "./ProjectActions";
+import { SiteAddress } from "./SiteAddress";
 
 export function ProjectDetail({
   project,
@@ -9,27 +11,23 @@ export function ProjectDetail({
   project: Project;
   onSaved: (project: Project) => void;
 }) {
+  const navigate = useNavigate();
   return (
-    <div className="project-layout">
-      <nav aria-label="Project navigation" className="project-nav">
-        <a href="/projects">← All projects</a>
-        <a href="#plans" aria-current="location">
-          Floor plans
-        </a>
-      </nav>
       <main id="plans" className="project-content">
-        <div className="project-heading">
-          <h1>{project.name}</h1>
+        <header className="project-heading">
+          <div className="heading-copy">
+            <h1>{project.name}</h1>
+            <p>Review the site drawing and generate a bill of materials.</p>
+          </div>
+          {project.site_address && <SiteAddress address={project.site_address} />}
           <ProjectActions
             settings
             project={project}
             onSaved={onSaved}
-            onDeleted={() => window.location.replace("/projects")}
+            onDeleted={() => navigate("/projects", { replace: true })}
           />
-        </div>
-        {project.site_address && <p>{project.site_address}</p>}
+        </header>
         <FloorPlanPanel projectId={project.id} />
       </main>
-    </div>
   );
 }

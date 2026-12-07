@@ -58,8 +58,11 @@ def infer_materials(content: bytes, filename: str, pages: int):
         return rows, summary
 
 
-def history(db: Session, owner_id: UUID):
-    return db.scalars(select(Bom).where(Bom.owner_id == owner_id).order_by(Bom.created_at.desc(), Bom.id.desc())).all()
+def history(db: Session, owner_id: UUID, project_id: UUID | None = None):
+    query = select(Bom).where(Bom.owner_id == owner_id)
+    if project_id is not None:
+        query = query.where(Bom.project_id == project_id)
+    return db.scalars(query.order_by(Bom.created_at.desc(), Bom.id.desc())).all()
 
 
 def find_bom(db: Session, owner_id: UUID, bom_id: UUID):

@@ -18,23 +18,50 @@ export function DrawingScan() {
 }
 
 type FeedbackProps = {
-  filename: string;
+  file: File;
+  showPreview: boolean;
   message: string;
   onChoose: () => void;
 };
 
-export function DrawingUploadIssue({ filename, message, onChoose }: FeedbackProps) {
+export function DrawingUploadIssue({ file, showPreview, message, onChoose }: FeedbackProps) {
   return (
     <div className="drawing-issue">
+      {showPreview && <DrawingThumbnail file={file} />}
       <div role="alert">
-        <span className="drawing-issue-icon" aria-hidden="true">!</span>
-        <h3>Upload needs attention</h3>
-        <p className="drawing-issue-file">{filename}</p>
+        <span className="drawing-issue-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+            <path d="M10.3 4.5a2 2 0 0 1 3.4 0l8 14A2 2 0 0 1 20 21H4a2 2 0 0 1-1.7-2.5z" fill="#b65d16" />
+            <path d="M12 8.5v5" stroke="white" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="12" cy="17" r="1.2" fill="white" />
+          </svg>
+        </span>
+        <h3>Let’s try that upload again</h3>
+        <p className="drawing-issue-file">{file.name}</p>
         <p className="drawing-issue-reason">{message}</p>
       </div>
-      <button type="button" className="submit" onClick={onChoose}>
-        Choose a drawing <span aria-hidden="true">↑</span>
-      </button>
+      <UploadDrawingButton onChoose={onChoose} />
     </div>
   );
 }
+import { useEffect, useRef } from "react";
+
+export function DrawingThumbnail({ file }: { file: File }) {
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const element = image.current!;
+    const url = URL.createObjectURL(file);
+    element.hidden = false;
+    element.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return <img className="drawing-thumbnail" ref={image} alt={`Selected image: ${file.name}`}
+    onError={event => { event.currentTarget.hidden = true; }} />;
+}
+
+export function UploadDrawingButton({ onChoose }: { onChoose: () => void }) {
+  return <button type="button" className="submit" onClick={onChoose}>
+    Upload floor plan <span aria-hidden="true">↑</span>
+  </button>;
+}
+

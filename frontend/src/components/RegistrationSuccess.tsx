@@ -1,8 +1,10 @@
+import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 
 const redirectDelay = 5000;
 
 export function RegistrationSuccess() {
+  const navigate = useNavigate();
   const heading = useRef<HTMLHeadingElement>(null);
   const [remaining, setRemaining] = useState(redirectDelay);
 
@@ -13,14 +15,14 @@ export function RegistrationSuccess() {
       setRemaining(Math.max(0, deadline - Date.now()));
     }, 100);
     const redirect = window.setTimeout(
-      () => window.location.replace("/login"),
+      () => navigate("/login", { replace: true }),
       redirectDelay,
     );
     return () => {
       window.clearInterval(tick);
       window.clearTimeout(redirect);
     };
-  }, []);
+  }, [navigate]);
 
   return (
     <section
@@ -53,9 +55,9 @@ export function RegistrationSuccess() {
         value={remaining}
         aria-valuetext={Math.ceil(remaining / 1000) + " seconds remaining"}
       />
-      <a className="success-link" href="/login">
+      <Link className="success-link" to="/login">
         Sign in now <span aria-hidden="true">→</span>
-      </a>
+      </Link>
     </section>
   );
 }

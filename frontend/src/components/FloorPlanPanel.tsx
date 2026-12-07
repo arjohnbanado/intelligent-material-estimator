@@ -1,16 +1,21 @@
+import { useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { planRequest, planUrl, type FloorPlan } from "../api/floorPlans";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { FloorPlanViewer } from "./FloorPlanViewer";
-import { DrawingScan, DrawingUploadIssue } from "./DrawingFeedback";
+import { DrawingScan, DrawingThumbnail, DrawingUploadIssue, UploadDrawingButton } from "./DrawingFeedback";
+import { bomRoute } from "../bomRoute";
 import { generateBom } from "../api/boms";
 
 export function FloorPlanPanel({ projectId }: { projectId: string }) {
+  const navigate = useNavigate();
   const url = planUrl(projectId);
   const [plan, setPlan] = useState<FloorPlan | null>(null);
   const [state, setState] = useState<"loading" | "unavailable" | "ready" | "checking">("loading");
   const [message, setMessage] = useState("");
-  const [filename, setFilename] = useState("");
+  const [selected, setSelected] = useState<File | null>(null);
+  const showPreview = !!selected && selected.size > 0 && selected.size <= 20 * 1024 * 1024 &&
+    /\.(png|jpe?g|webp)$/i.test(selected.name);
   const [removing, setRemoving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [generating, setGenerating] = useState(false);
@@ -26,7 +31,7 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
   }, [url, attempt]);
 
   async function upload(file: File) {
-    setFilename(file.name);
+    setSelected(file);
     if (!/\.(pdf|png|jpe?g|webp)$/i.test(file.name)) { setMessage("Unsupported file. Choose a PDF, PNG, JPG or WebP drawing."); return; }
     if (!file.size || file.size > 20 * 1024 * 1024) { setMessage("Choose a non-empty file no larger than 20 MiB."); return; }
     if (file.name.length > 255) { setMessage("Shorten the filename to 255 characters or fewer."); return; }
@@ -35,6 +40,7 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
       setPlan(await planRequest(url + "?filename=" + encodeURIComponent(file.name), {
         method: "POST", headers: { "X-Requested-With": "SpecPlan", "Content-Type": "application/octet-stream" }, body: file,
       }));
+      setSelected(null);
     } catch (error) {
       setMessage(error instanceof TypeError ? "Connection interrupted. Refresh to check whether the drawing was saved." :
         error instanceof Error ? error.message : "Upload failed. Try again.");
@@ -47,7 +53,7 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
     try {
       const bom = await generateBom(url, plan.id);
       setPlan(null);
-      window.location.assign("/boms/" + bom.id);
+      navigate(bomRoute(projectId, bom.id));
     } catch (error) {
       setGenerationError(error instanceof Error && !(error instanceof TypeError) ? error.message : "Connection interrupted. Retry generation or check BOM history.");
     } finally {
@@ -68,11 +74,11 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
       </div>
     </> : <div className="drawing-prompt drawing-empty">
       {state === "unavailable" ? <><p>Couldn’t load the project drawing.</p><button onClick={() => setAttempt(attempt + 1)}>Retry</button></> :
-       state === "checking" ? <DrawingScan /> :
+       state === "checking" ? <>{selected && showPreview && <DrawingThumbnail file={selected} />}<DrawingScan /></> :
        state === "loading" ? <p role="status">Loading floor plan…</p> :
-       message ? <DrawingUploadIssue filename={filename} message={message} onChoose={() => picker.current?.click()} /> :
-       <><p>Choose a drawing with a floor plan and symbol legend.</p><small>PDF (up to 12 pages), PNG, JPG or WebP · 20 MiB maximum</small>
-       <button className="submit" onClick={() => picker.current?.click()}>Upload floor plan ↑</button></>}
+       message && selected ? <DrawingUploadIssue file={selected} showPreview={showPreview} message={message} onChoose={() => picker.current?.click()} /> :
+       <><p className="upload-instruction">Select a drawing with a symbol key</p><small className="upload-formats">PDF (up to 12 pages), PNG, JPG or WebP · Up to 20 MiB</small>
+       <UploadDrawingButton onChoose={() => picker.current?.click()} /></>}
     </div>}
     <input hidden ref={picker} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={e => {
       const file = e.target.files?.[0]; e.target.value = ""; if (file) void upload(file);
