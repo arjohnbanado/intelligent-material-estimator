@@ -1,3 +1,4 @@
+import { Link, useNavigate } from "react-router-dom";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { createUser } from "../api/users";
@@ -47,6 +48,7 @@ function Field({ registration, label, error, feedback, hint, children, ...input 
 }
 
 export function AccountForm({ mode }: { mode: "login" | "register" }) {
+  const navigate = useNavigate();
   const isLogin = mode === "login";
   const [visible, setVisible] = useState(false);
   const [created, setCreated] = useState(false);
@@ -63,7 +65,7 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
   const onSubmit = async ({ fullName, company, email, password }: AccountValues) => {
     try {
       if (isLogin) {
-        if (await signIn(email.trim(), password)) window.location.replace("/projects");
+        if (await signIn(email.trim(), password)) navigate("/projects", { replace: true });
         else setError("root.service", { message: "Incorrect email or password." });
         return;
       }
@@ -180,9 +182,9 @@ export function AccountForm({ mode }: { mode: "login" | "register" }) {
       </form>
       <p className="signin">
         {isLogin ? "New to SpecPlan?" : "Already have an account?"}{" "}
-        <a href={isLogin ? "/signup" : "/login"}>
+        <Link to={isLogin ? "/signup" : "/login"}>
           {isLogin ? "Create an account" : "Sign in"}
-        </a>
+        </Link>
       </p>
       {!isLogin && <p role="status" className="notice">
         {errors.root?.service?.message}
