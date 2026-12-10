@@ -1,6 +1,7 @@
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { bomRoute } from "../bomRoute";
 import { BomActions } from "./BomActions";
+import { BomExport } from "./BomExport";
 import { BomHistory } from "./BomHistory";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
@@ -88,6 +89,8 @@ export function BomPage({
             {projectId ? "Back to BOMs" : "Back to projects"}
           </Link>
           {bom && (
+            <div className="bom-detail-actions">
+            <BomExport key={bom.id} entry={bom} />
             <BomActions
               entry={bom}
               onSaved={(updated) =>
@@ -95,6 +98,7 @@ export function BomPage({
               }
               onDeleted={() => navigate(historyPath, { replace: true })}
             />
+            </div>
           )}
         </div>
         <section className="project-hero">

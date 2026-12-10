@@ -1,4 +1,6 @@
 const paths = {
+  document: "M5 3h9l5 5v13H5z M14 3v6h5 M8 13h8 M8 17h6",
+  image: "M3 4h18v16H3z M3 17l5-5 4 4 4-6 5 6 M9 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0",
   edit: "m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z",
   delete: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   back: "m10 5-7 7 7 7M4 12h17",
