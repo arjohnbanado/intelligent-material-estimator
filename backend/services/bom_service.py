@@ -8,10 +8,11 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from services import drawing_storage
+from services.symbol_counts import color_key
 from models.bom import Bom
 from models.floor_plan import FloorPlan
 from models.project import Project
-from prompts.drawings import EXTRACT_MATERIALS, SUMMARIZE_BOM
+from prompts.drawings import COLOR_KEY_INSTRUCTIONS, EXTRACT_MATERIALS, SUMMARIZE_BOM
 from schemas.bom import BomEntry, MaterialRow, SheetMaterials
 from services.plan_validation import DrawingError, render_sheet, vision_slot
 
@@ -19,7 +20,7 @@ from services.plan_validation import DrawingError, render_sheet, vision_slot
 def infer_materials(content: bytes, filename: str, pages: int):
     materials: dict[tuple[str, ...], MaterialRow] = {}
     observations = []
-    with httpx.Client(timeout=httpx.Timeout(300, connect=5), trust_env=False) as client:
+    with httpx.Client(timeout=httpx.Timeout(600, connect=5), trust_env=False) as client:
         def chat(model, messages, **options):
             try:
                 response = client.post("http://localhost:11434/api/chat", json={
@@ -36,17 +37,53 @@ def infer_materials(content: bytes, filename: str, pages: int):
 
         for index in range(pages):
             _, image = render_sheet(content, filename, index, 1280)
+            swatches = color_key(image)
+            locations = {f"key-{i}": swatch["count"] for i, swatch in enumerate(swatches, 1)}
+            hints = {f"key-{i}": {k: swatch[k] for k in ("x", "y", "rgb")}
+                     for i, swatch in enumerate(swatches, 1)}
+            context = f"Sheet {index+1} of {pages}. Earlier sheet observations: " + json.dumps(observations)
+            if hints:
+                context += "\nCandidate legend symbols (x/y percentages from upper left, RGB): " + json.dumps(hints)
+                context += "\n" + COLOR_KEY_INSTRUCTIONS
+            schema = SheetMaterials.model_json_schema()
+            if swatches:
+                label = {"type": "object", "properties": {
+                    "equipment_family": {"type": "string", "description": "Shared functional group from the sheet, e.g. Cameras, Sensors or Lighting"},
+                    "printed_device_name": {"type": "string", "description": "Device or type label beside the swatch. Exclude the color name."}},
+                    "required": ["equipment_family", "printed_device_name"]}
+                schema["properties"] = {"legend": {"type": "object", "properties": dict.fromkeys(hints, label),
+                                                   "required": list(hints)}, **schema["properties"]}
+                schema["required"].insert(0, "legend")
             answer = chat("qwen2.5vl:3b", [
                 {"role": "system", "content": EXTRACT_MATERIALS},
-                {"role": "user", "content": f"Sheet {index+1} of {pages}. Earlier sheet observations: " + json.dumps(observations),
+                {"role": "user", "content": context,
                  "images": [base64.b64encode(image).decode("ascii")]},
-            ], format=SheetMaterials.model_json_schema())
+            ], format=schema)
             try:
-                sheet = SheetMaterials.model_validate_json(answer)
-            except ValueError as exc:
+                parsed = json.loads(answer)
+                sheet = SheetMaterials.model_validate(parsed)
+                counted = []
+                for symbol, quantity in locations.items():
+                    label = parsed["legend"][symbol]
+                    if label["printed_device_name"].strip():
+                        counted.append(MaterialRow(category=label["equipment_family"], item=label["printed_device_name"],
+                                                   quantity=quantity, unit="pcs"))
+            except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise DrawingError("The model returned an incomplete equipment list. Please retry.", 503) from exc
             observations.append(sheet.observation)
-            for row in sheet.rows:
+            seen = set()
+            keyed_items = {(p.category.casefold(), p.item.casefold()) for p in counted}
+            for mark in sheet.placements:
+                if (mark.category.casefold(), mark.item.casefold()) in keyed_items:
+                    continue
+                key = tuple(" ".join(value.casefold().split()) for value in
+                            (mark.category, mark.item, mark.location))
+                if key in seen:
+                    continue
+                seen.add(key)
+                counted.append(MaterialRow(category=mark.category, item=mark.item, quantity=1, unit="pcs"))
+            placed_items = {(row.category.casefold(), row.item.casefold()) for row in counted}
+            for row in counted + [r for r in sheet.rows if (r.category.casefold(), r.item.casefold()) not in placed_items]:
                 key = (row.category.casefold(), row.item.casefold(), row.unit.casefold())
                 if key in materials:
                     row.quantity = float(Decimal(str(materials[key].quantity)) + Decimal(str(row.quantity)))
@@ -57,7 +94,24 @@ def infer_materials(content: bytes, filename: str, pages: int):
             {"role": "user", "content": json.dumps({"rows": rows} if rows else {"rows": [], "observations": observations})},
         ]
         if rows:
-            summary = chat("qwen2.5:3b", messages)
+            totals = {}
+            for row in materials.values():
+                totals[row.unit] = totals.get(row.unit, Decimal(0)) + Decimal(str(row.quantity))
+            units = ", ".join(f"{format(amount.normalize(), 'f')} {unit}" for unit, amount in totals.items())
+            count = len(rows)
+            facts = [f"The estimate lists {count} material {'type' if count == 1 else 'types'} totaling {units}."]
+            families = list(dict.fromkeys(row.category for row in materials.values()))
+            if len(families) <= 3:
+                facts.append(f"{', '.join(families)} account for {units} across {count} material {'type' if count == 1 else 'types'}.")
+            selection = chat("qwen2.5:3b", messages, format={
+                "type": "object", "properties": {"summary": {"type": "string", "enum": facts}},
+                "required": ["summary"],
+            })
+            try:
+                selected = json.loads(selection)["summary"]
+            except (ValueError, TypeError, KeyError):
+                selected = None
+            summary = selected if selected in facts else facts[0]
         else:
             # An empty estimate has no item evidence. Keep its description grounded
             # in an actual sheet observation, even if the text model adds details.

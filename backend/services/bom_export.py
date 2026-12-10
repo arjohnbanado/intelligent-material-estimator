@@ -16,10 +16,15 @@ def report_html(bom: BomDetail) -> str:
     if bom.rows:
         headings = "".join(f"<th>{escape(key.title())}</th>" for key in columns)
         rows = []
+        groups = {}
         for row in bom.rows:
+            groups.setdefault(" ".join(row.category.casefold().split()), []).append(row)
+        for first_in_group, row in ((i == 0, row) for group in groups.values() for i, row in enumerate(group)):
             cells = []
             for key in columns:
                 value = getattr(row, key)
+                if key == "category" and not first_in_group:
+                    value = ""
                 if isinstance(value, float) and value.is_integer():
                     value = int(value)
                 cells.append(f"<td>{escape(str(value))}</td>")

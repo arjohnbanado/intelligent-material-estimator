@@ -627,6 +627,8 @@
   font-size: 0.8rem;
   color: #465241;
 }
+.bom-table-scroll tbody th { vertical-align: top; background: transparent; color: var(--ink); }
+.bom-table-scroll tbody td { color: var(--ink); }
 .bom-generate {
   grid-row: 5;
 }

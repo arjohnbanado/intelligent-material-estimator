@@ -22,6 +22,17 @@ const columns: { key: keyof MaterialRow; label: string }[] = [
   { key: "unit", label: "Unit" },
 ];
 
+function groupMaterials(rows: MaterialRow[]) {
+  const groups = new Map<string, MaterialRow[]>();
+  for (const row of rows) {
+    const key = row.category.trim().replace(/\s+/g, " ").toLowerCase();
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return groups;
+}
+
 export function BomPage({
   id,
   sessionReady,
@@ -138,15 +149,15 @@ export function BomPage({
                           ))}
                         </tr>
                       </thead>
-                      <tbody>
-                        {bom.rows.map((row, i) => (
+                      {Array.from(groupMaterials(bom.rows).entries()).map(([category, rows]) => <tbody key={category}>
+                        {rows.map((row, i) => (
                           <tr key={i}>
-                            {columns.map((c) => (
-                              <td key={c.key}>{row[c.key]}</td>
-                            ))}
+                            {columns.map(c => c.key === "category"
+                              ? i === 0 && <th key={c.key} scope="rowgroup" rowSpan={rows.length}>{row.category}</th>
+                              : <td key={c.key}>{row[c.key]}</td>)}
                           </tr>
                         ))}
-                      </tbody>
+                      </tbody>)}
                     </table>
                   </div>
                 ) : (

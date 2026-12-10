@@ -14,8 +14,15 @@ class MaterialRow(BaseModel):
     unit: Label
 
 
+class Placement(BaseModel):
+    category: Label
+    item: Label
+    location: Label
+
+
 class SheetMaterials(BaseModel):
     observation: str = Field(min_length=1, max_length=1000)
+    placements: list[Placement]
     rows: list[MaterialRow]
 
 
