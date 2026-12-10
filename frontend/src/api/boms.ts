@@ -34,3 +34,14 @@ export const deleteBom = (id: string) =>
   bomResponse("/api/boms/" + encodeURIComponent(id), {
     method: "DELETE", headers: { "X-Requested-With": "SpecPlan" },
   });
+
+export async function downloadBom(entry: BomEntry, format: "pdf" | "png") {
+  const response = await bomResponse(`/api/boms/${encodeURIComponent(entry.id)}/export?format=${format}`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = (entry.display_name || entry.filename) + " - BOM." + (blob.type === "application/zip" ? "zip" : format);
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

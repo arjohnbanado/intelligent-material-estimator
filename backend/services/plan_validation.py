@@ -3,7 +3,7 @@ import base64
 import logging
 from io import BytesIO
 from pathlib import Path
-from threading import Lock
+from threading import Lock, RLock
 
 import httpx
 import pymupdf
@@ -16,7 +16,7 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 12
 REVIEW_EDGE = 960
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
-pdf_lock = Lock()  # MuPDF documents must not be accessed concurrently across threads.
+pdf_lock = RLock()  # Report generation can render a drawing while holding this lock.
 vision_slot = Lock()
 logger = logging.getLogger(__name__)
 

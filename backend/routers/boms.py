@@ -1,4 +1,6 @@
 from uuid import UUID
+from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
@@ -6,6 +8,7 @@ from dependencies.auth import ActiveUser, Database, require_ui_request
 from schemas.bom import BomDetail, BomEntry, BomRename
 from services import bom_service
 from services import drawing_storage
+from services.bom_export import export_report
 from services.plan_validation import DrawingError, render_sheet
 
 router = APIRouter(prefix="/api", tags=["bills of materials"])
@@ -33,6 +36,24 @@ def detail(bom_id: UUID, db: Database, user: ActiveUser, response: Response):
     if bom is None:
         raise HTTPException(404, "BOM not found.")
     return bom
+
+
+@router.get("/boms/{bom_id}/export")
+def export(bom_id: UUID, format: Literal["pdf", "png"], db: Database, user: ActiveUser):
+    bom = bom_service.find_bom(db, user.id, bom_id)
+    if bom is None:
+        raise HTTPException(404, "BOM not found.")
+    try:
+        report = BomDetail.model_validate(bom)
+        source = drawing_storage.read(bom.storage_key)
+        db.rollback()
+        data, media, extension = export_report(report, source, format)
+    except (drawing_storage.StorageError, DrawingError) as exc:
+        raise HTTPException(409, "The reference drawing is unavailable. Please reopen the estimate and try again.") from exc
+    filename = quote((report.display_name or report.filename) + " - BOM." + extension, safe="")
+    return Response(data, media_type=media, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{filename}", "Cache-Control": "private, no-store",
+    })
 
 
 @router.patch("/boms/{bom_id}", response_model=BomEntry, dependencies=[Depends(require_ui_request)])

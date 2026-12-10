@@ -28,3 +28,5 @@
 .history-empty > svg { width: 2rem; height: 2rem; }
 .history-empty h3 { font-weight: 650; }
 .history-empty a { display: inline-flex; align-items: center; gap: .4rem; color: #384e3b; font-weight: 600; }
+.bom-detail-actions { display: flex; align-items: start; gap: .5rem; }
+.bom-export small { display: block; max-width: 16rem; color: #963e37; }
