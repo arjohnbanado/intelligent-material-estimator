@@ -8,4 +8,5 @@ def _read(name: str) -> str:
 
 VALIDATE_SHEET = _read("validate_sheet.md")
 EXTRACT_MATERIALS = _read("extract_materials.md")
+COLOR_KEY_INSTRUCTIONS = _read("color_key.md")
 SUMMARIZE_BOM = _read("summarize_bom.md")

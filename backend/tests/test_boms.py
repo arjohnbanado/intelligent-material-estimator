@@ -93,6 +93,7 @@ class BomWorkflowTest(TestCase):
         self.assertEqual(detail["summary"], "Two cameras.")
 
 class BomPromptTest(TestCase):
+    @patch("services.bom_service.color_key", lambda _: [])
     @patch("services.bom_service.render_sheet", return_value=(1, b"sheet"))
     @patch("services.bom_service.httpx.Client")
     def test_summary_uses_only_row_evidence_or_a_supplied_observation(self, client, _render):
@@ -105,14 +106,18 @@ class BomPromptTest(TestCase):
         for rows in ([row], []):
             with self.subTest(populated=bool(rows)):
                 post = client.return_value.__enter__.return_value.post
-                extraction = json.dumps({"rows": rows, "observation": observation})
+                placements = [
+                    {"category": row["category"], "item": row["item"], "location": where}
+                    for where in ("Lobby west wall", "Lobby east wall", "Office doorway", "Office doorway")
+                ] if rows else []
+                extraction = json.dumps({"placements": placements, "rows": rows, "observation": observation})
                 summary = "The estimate lists three motion detectors." if rows else '{"observation":"A made-up device."}'
                 post.side_effect = [Mock(json=lambda value=value: {"message": {"content": value}}) for value in (extraction, summary)]
                 _, result = infer_materials(b"file", "example.png", 1)
                 payload = json.loads(post.call_args.kwargs["json"]["messages"][-1]["content"])
                 if rows:
                     self.assertEqual(payload, {"rows": rows})
-                    self.assertEqual(result, summary)
+                    self.assertIn("3 pcs", result)
                 else:
                     self.assertEqual(payload["observations"], [observation])
                     self.assertTrue(result.startswith(observation))
