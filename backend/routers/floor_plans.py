@@ -8,6 +8,8 @@ from dependencies.auth import ActiveUser, Database, require_ui_request
 from schemas.floor_plan import PlanInfo
 from services import floor_plan_service, project_service
 from services import drawing_storage
+from services.ai_status import AIStatus, local_ai_status
+from services.plan_validation import vision_slot
 from services.plan_validation import DrawingError, MAX_BYTES, render_sheet
 
 router = APIRouter(prefix="/api/projects/{project_id}/floor-plan", tags=["floor plans"])
@@ -20,6 +22,12 @@ def owned_project(project_id: UUID, db: Database, user: ActiveUser) -> UUID:
 
 
 OwnedProject = Annotated[UUID, Depends(owned_project)]
+
+
+@router.get("/ai-status")
+def ai_status(project: OwnedProject, response: Response) -> AIStatus:
+    response.headers["Cache-Control"] = "no-store"
+    return local_ai_status(vision_slot.locked())
 
 
 @router.get("", response_model=PlanInfo | None)
