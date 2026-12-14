@@ -779,3 +779,8 @@
   gap: 1.2rem;
   padding-block: 1.2rem;
 }
+.floor-plan-title { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .85rem; }
+.local-ai-status { display: inline-flex; align-items: center; gap: .4rem; border-radius: 1rem; padding: .25rem .65rem; background: #efede6; color: #55574f; font-size: .78rem; font-weight: 600; }
+.local-ai-status::before { content: ""; width: .44rem; height: .44rem; flex: none; border-radius: 50%; background: currentColor; }
+.local-ai-status[data-status="ready"] { color: #395a43; background: #e6eee5; }
+.local-ai-status:is([data-status="busy"], [data-status="slow"], [data-status$="_missing"]) { color: #735623; background: #f5ecd8; }

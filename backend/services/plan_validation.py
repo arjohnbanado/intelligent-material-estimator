@@ -10,6 +10,7 @@ import pymupdf
 from PIL import Image, ImageOps
 
 from schemas.floor_plan import SheetBlocks
+from services.ai_status import OLLAMA_URL, VISION_MODEL
 from prompts.drawings import VALIDATE_SHEET
 
 MAX_BYTES = 20 * 1024 * 1024
@@ -64,12 +65,12 @@ def render_sheet(data: bytes, filename: str, index: int, edge: int) -> tuple[int
 def inspect_sheet(client: httpx.Client, png: bytes) -> SheetBlocks:
     for context_size in (4096, 8192):
         payload = {
-            "model": "qwen2.5vl:3b", "stream": False, "format": SheetBlocks.model_json_schema(),
+            "model": VISION_MODEL, "stream": False, "format": SheetBlocks.model_json_schema(),
             "options": {"temperature": 0, "num_ctx": context_size, "num_predict": 64},
             "messages": [{"role": "user", "content": VALIDATE_SHEET, "images": [base64.b64encode(png).decode("ascii")]}],
         }
         try:
-            response = client.post("http://localhost:11434/api/chat", json=payload)
+            response = client.post(f"{OLLAMA_URL}/chat", json=payload)
             if response.status_code == 400 and "exceeds the available context size" in response.text.lower():
                 logger.warning("Drawing review exceeded the %d-token context", context_size)
                 if context_size == 4096:

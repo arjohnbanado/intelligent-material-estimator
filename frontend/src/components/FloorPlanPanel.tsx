@@ -11,6 +11,7 @@ import {
 } from "./DrawingFeedback";
 import { bomRoute } from "../bomRoute";
 import { generateBom } from "../api/boms";
+import { LocalAiStatus } from "./LocalAiStatus";
 
 export function FloorPlanPanel({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
@@ -99,7 +100,10 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
   return (
     <section className="project-panel plan-panel">
       <header>
-        <h2>Floor plan</h2>
+        <div className="floor-plan-title">
+          <h2>Floor plan</h2>
+          <LocalAiStatus projectId={projectId} processing={Boolean(checking || generating)} />
+        </div>
         {plan && (
           <button
             disabled={generating}

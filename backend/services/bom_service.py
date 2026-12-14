@@ -4,6 +4,7 @@ from decimal import Decimal
 from uuid import UUID
 
 import httpx
+from services.ai_status import OLLAMA_URL, SUMMARY_MODEL, VISION_MODEL
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -23,7 +24,7 @@ def infer_materials(content: bytes, filename: str, pages: int):
     with httpx.Client(timeout=httpx.Timeout(600, connect=5), trust_env=False) as client:
         def chat(model, messages, **options):
             try:
-                response = client.post("http://localhost:11434/api/chat", json={
+                response = client.post(f"{OLLAMA_URL}/chat", json={
                     "model": model, "messages": messages, "stream": False,
                     "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 2048}, **options,
                 })
@@ -54,7 +55,7 @@ def infer_materials(content: bytes, filename: str, pages: int):
                 schema["properties"] = {"legend": {"type": "object", "properties": dict.fromkeys(hints, label),
                                                    "required": list(hints)}, **schema["properties"]}
                 schema["required"].insert(0, "legend")
-            answer = chat("qwen2.5vl:3b", [
+            answer = chat(VISION_MODEL, [
                 {"role": "system", "content": EXTRACT_MATERIALS},
                 {"role": "user", "content": context,
                  "images": [base64.b64encode(image).decode("ascii")]},
@@ -103,7 +104,7 @@ def infer_materials(content: bytes, filename: str, pages: int):
             families = list(dict.fromkeys(row.category for row in materials.values()))
             if len(families) <= 3:
                 facts.append(f"{', '.join(families)} account for {units} across {count} material {'type' if count == 1 else 'types'}.")
-            selection = chat("qwen2.5:3b", messages, format={
+            selection = chat(SUMMARY_MODEL, messages, format={
                 "type": "object", "properties": {"summary": {"type": "string", "enum": facts}},
                 "required": ["summary"],
             })
@@ -116,7 +117,7 @@ def infer_materials(content: bytes, filename: str, pages: int):
             # An empty estimate has no item evidence. Keep its description grounded
             # in an actual sheet observation, even if the text model adds details.
             choices = list(dict.fromkeys(observations))
-            selection = chat("qwen2.5:3b", messages, format={
+            selection = chat(SUMMARY_MODEL, messages, format={
                 "type": "object", "properties": {"observation": {"type": "string", "enum": choices}},
                 "required": ["observation"],
             })
