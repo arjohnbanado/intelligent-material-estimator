@@ -30,7 +30,7 @@ def color_key(png: bytes) -> list[dict]:
         if min(width, height) < 3 or max(width, height) > min(w,h)*0.08:
             continue
         fill = len(component)/(width*height)
-        if fill < 0.55 or not 0.7 <= width/height <= 1.4:
+        if fill < 0.40 or not 0.65 <= width/height <= 1.5:
             continue
         rgb = tuple(sum(pixels[p][k] for p in component)//len(component) for k in range(3))
         hue = rgb_to_hsv(*(channel/255 for channel in rgb))[0]
@@ -50,13 +50,14 @@ def color_key(png: bytes) -> list[dict]:
             for mark in rest:
                 matches = [i for i, swatch in enumerate(key)
                            if min(abs(mark[4]-swatch[4]), 1-abs(mark[4]-swatch[4])) < 0.04
+                           and max(abs(a-b) for a,b in zip(mark[5], swatch[5])) <= 42
                            and 0.55 <= mark[2]/swatch[2] <= 1.9 and 0.55 <= mark[3]/swatch[3] <= 1.9
                            and abs(mark[6]-swatch[6]) < 0.22]
                 if len(matches) != 1:
                     break
                 groups[matches[0]].append(mark)
             else:
-                if all(groups):
+                if sum(bool(group) for group in groups) >= 3:
                     candidates.append([dict(x=round(m[0]/w*100), y=round(m[1]/h*100),
                                             rgb=m[5], count=len(group)) for m, group in zip(key, groups)])
     return candidates[0] if len(candidates) == 1 else []

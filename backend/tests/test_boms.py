@@ -95,26 +95,24 @@ class BomWorkflowTest(TestCase):
 class BomPromptTest(TestCase):
     @patch("services.bom_service.color_key", lambda _: [])
     @patch("services.bom_service.render_sheet", return_value=(1, b"sheet"))
-    @patch("services.bom_service.httpx.Client")
-    def test_summary_uses_only_row_evidence_or_a_supplied_observation(self, client, _render):
+    @patch("services.bom_service.chat")
+    def test_summary_uses_only_row_evidence_or_a_supplied_observation(self, chat, _render):
         import json
-        from unittest.mock import Mock
         from services.bom_service import infer_materials
 
         observation = "The drawing shows a floor plan with a symbol key."
         row = {"category": "Intrusion detection", "item": "Motion detector", "quantity": 3, "unit": "pcs"}
         for rows in ([row], []):
             with self.subTest(populated=bool(rows)):
-                post = client.return_value.__enter__.return_value.post
                 placements = [
                     {"category": row["category"], "item": row["item"], "location": where}
                     for where in ("Lobby west wall", "Lobby east wall", "Office doorway", "Office doorway")
                 ] if rows else []
                 extraction = json.dumps({"placements": placements, "rows": rows, "observation": observation})
                 summary = "The estimate lists three motion detectors." if rows else '{"observation":"A made-up device."}'
-                post.side_effect = [Mock(json=lambda value=value: {"message": {"content": value}}) for value in (extraction, summary)]
+                chat.side_effect = [extraction, summary]
                 _, result = infer_materials(b"file", "example.png", 1)
-                payload = json.loads(post.call_args.kwargs["json"]["messages"][-1]["content"])
+                payload = json.loads(chat.call_args.args[2][-1]["content"])
                 if rows:
                     self.assertEqual(payload, {"rows": rows})
                     self.assertIn("3 pcs", result)

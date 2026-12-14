@@ -4,7 +4,7 @@ import httpx
 
 
 OLLAMA_URL = "http://localhost:11434/api"
-VISION_MODEL = "qwen2.5vl:3b"
+VISION_MODEL = "qwen3-vl:4b"
 SUMMARY_MODEL = "qwen2.5:3b"
 AIStatus = Literal["ready", "busy", "offline", "slow", "unavailable", "vision_missing", "summary_missing"]
 
