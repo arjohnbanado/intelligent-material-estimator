@@ -65,8 +65,9 @@ def render_sheet(data: bytes, filename: str, index: int, edge: int) -> tuple[int
 def inspect_sheet(client: httpx.Client, png: bytes) -> SheetBlocks:
     for context_size in (4096, 8192):
         payload = {
-            "model": VISION_MODEL, "stream": False, "format": SheetBlocks.model_json_schema(),
-            "options": {"temperature": 0, "num_ctx": context_size, "num_predict": 64},
+            "model": VISION_MODEL, "stream": False, "think": False, "format": SheetBlocks.model_json_schema(),
+            # Some Ollama runners still spend generated tokens before emitting the JSON.
+            "options": {"temperature": 0, "num_ctx": context_size, "num_predict": 512},
             "messages": [{"role": "user", "content": VALIDATE_SHEET, "images": [base64.b64encode(png).decode("ascii")]}],
         }
         try:
@@ -77,7 +78,11 @@ def inspect_sheet(client: httpx.Client, png: bytes) -> SheetBlocks:
                     continue
                 raise DrawingError("This drawing is too detailed to review in one image. Upload a copy focused on the floor plan and its symbol key.")
             response.raise_for_status()
-            return SheetBlocks.model_validate_json(response.json()["message"]["content"])
+            result = response.json()
+            if isinstance(result, dict) and result.get("done_reason") == "length":
+                logger.warning("Drawing review reached its output limit before completion")
+                raise DrawingError("The drawing check ended early. Please try again.", 503)
+            return SheetBlocks.model_validate_json(result["message"]["content"])
         except DrawingError:
             raise
         except httpx.TimeoutException as exc:

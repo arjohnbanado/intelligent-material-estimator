@@ -14,6 +14,7 @@ class SymbolCountsTest(TestCase):
             for x in [350, *xs]:
                 pen.rectangle((x, y, x + 10, y + 10), fill=color)
             pen.line((xs[0], y + 5, 225, y + 5), fill=color)
+        pen.rectangle((350, 215, 360, 225), fill="orange")  # Legend only.
         buf = BytesIO()
         image.save(buf, format="PNG")
-        self.assertEqual([entry["count"] for entry in color_key(buf.getvalue())], [2, 1, 3])
+        self.assertEqual([entry["count"] for entry in color_key(buf.getvalue())], [2, 1, 3, 0])

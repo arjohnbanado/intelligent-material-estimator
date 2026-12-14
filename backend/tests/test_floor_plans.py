@@ -15,7 +15,10 @@ class FloorPlanValidationTest(TestCase):
 
         budgets = []
         def respond(request):
-            budgets.append(json.loads(request.content)["options"]["num_ctx"])
+            payload = json.loads(request.content)
+            self.assertIs(payload["think"], False)
+            self.assertGreaterEqual(payload["options"]["num_predict"], 142)  # Observed on the office sample.
+            budgets.append(payload["options"]["num_ctx"])
             if len(budgets) == 1:
                 return httpx.Response(400, json={"error": "request exceeds the available context size"})
             return httpx.Response(200, json={"message": {"content": '{"floor_plan":true,"legend":true}'}})
@@ -29,6 +32,7 @@ class FloorPlanValidationTest(TestCase):
             (400, {"error": "request exceeds the available context size"}, 422, 2),
             (500, {"error": "runner unavailable"}, 503, 1),
             (200, {"message": {"content": "{}"}}, 503, 1),
+            (200, {"done_reason": "length", "message": {"content": "", "thinking": "…"}}, 503, 1),
         ]
         for status, body, expected, attempts in cases:
             handler = mock.Mock(side_effect=lambda request: httpx.Response(status, json=body))

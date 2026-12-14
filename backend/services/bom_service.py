@@ -4,7 +4,8 @@ from decimal import Decimal
 from uuid import UUID
 
 import httpx
-from services.ai_status import OLLAMA_URL, SUMMARY_MODEL, VISION_MODEL
+from services.ai_status import SUMMARY_MODEL, VISION_MODEL
+from services.bom_inference import chat
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -18,24 +19,15 @@ from schemas.bom import BomEntry, MaterialRow, SheetMaterials
 from services.plan_validation import DrawingError, render_sheet, vision_slot
 
 
+def quantity_label(quantity: float | Decimal, unit: str) -> str:
+    number = format(Decimal(str(quantity)).normalize(), "f")
+    return f"{number} {'pc' if quantity == 1 and unit == 'pcs' else unit}"
+
+
 def infer_materials(content: bytes, filename: str, pages: int):
     materials: dict[tuple[str, ...], MaterialRow] = {}
     observations = []
     with httpx.Client(timeout=httpx.Timeout(600, connect=5), trust_env=False) as client:
-        def chat(model, messages, **options):
-            try:
-                response = client.post(f"{OLLAMA_URL}/chat", json={
-                    "model": model, "messages": messages, "stream": False,
-                    "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 2048}, **options,
-                })
-                response.raise_for_status()
-                result = response.json()["message"]["content"]
-                if not isinstance(result, str) or not result.strip() or response.json().get("done_reason") == "length":
-                    raise ValueError("Incomplete model response")
-                return result.strip()
-            except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
-                raise DrawingError(f"Generation could not finish with {model}. Check Ollama and retry.", 503) from exc
-
         for index in range(pages):
             _, image = render_sheet(content, filename, index, 1280)
             swatches = color_key(image)
@@ -55,7 +47,7 @@ def infer_materials(content: bytes, filename: str, pages: int):
                 schema["properties"] = {"legend": {"type": "object", "properties": dict.fromkeys(hints, label),
                                                    "required": list(hints)}, **schema["properties"]}
                 schema["required"].insert(0, "legend")
-            answer = chat(VISION_MODEL, [
+            answer = chat(client, VISION_MODEL, [
                 {"role": "system", "content": EXTRACT_MATERIALS},
                 {"role": "user", "content": context,
                  "images": [base64.b64encode(image).decode("ascii")]},
@@ -64,16 +56,18 @@ def infer_materials(content: bytes, filename: str, pages: int):
                 parsed = json.loads(answer)
                 sheet = SheetMaterials.model_validate(parsed)
                 counted = []
+                keyed_items = set()
                 for symbol, quantity in locations.items():
                     label = parsed["legend"][symbol]
                     if label["printed_device_name"].strip():
-                        counted.append(MaterialRow(category=label["equipment_family"], item=label["printed_device_name"],
-                                                   quantity=quantity, unit="pcs"))
+                        keyed_items.add((label["equipment_family"].strip().casefold(), label["printed_device_name"].strip().casefold()))
+                        if quantity:
+                            counted.append(MaterialRow(category=label["equipment_family"], item=label["printed_device_name"],
+                                                       quantity=quantity, unit="pcs"))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise DrawingError("The model returned an incomplete equipment list. Please retry.", 503) from exc
             observations.append(sheet.observation)
             seen = set()
-            keyed_items = {(p.category.casefold(), p.item.casefold()) for p in counted}
             for mark in sheet.placements:
                 if (mark.category.casefold(), mark.item.casefold()) in keyed_items:
                     continue
@@ -83,7 +77,7 @@ def infer_materials(content: bytes, filename: str, pages: int):
                     continue
                 seen.add(key)
                 counted.append(MaterialRow(category=mark.category, item=mark.item, quantity=1, unit="pcs"))
-            placed_items = {(row.category.casefold(), row.item.casefold()) for row in counted}
+            placed_items = keyed_items | {(row.category.casefold(), row.item.casefold()) for row in counted}
             for row in counted + [r for r in sheet.rows if (r.category.casefold(), r.item.casefold()) not in placed_items]:
                 key = (row.category.casefold(), row.item.casefold(), row.unit.casefold())
                 if key in materials:
@@ -98,13 +92,31 @@ def infer_materials(content: bytes, filename: str, pages: int):
             totals = {}
             for row in materials.values():
                 totals[row.unit] = totals.get(row.unit, Decimal(0)) + Decimal(str(row.quantity))
-            units = ", ".join(f"{format(amount.normalize(), 'f')} {unit}" for unit, amount in totals.items())
+            units = ", ".join(quantity_label(amount, unit) for unit, amount in totals.items())
             count = len(rows)
-            facts = [f"The estimate lists {count} material {'type' if count == 1 else 'types'} totaling {units}."]
-            families = list(dict.fromkeys(row.category for row in materials.values()))
-            if len(families) <= 3:
-                facts.append(f"{', '.join(families)} account for {units} across {count} material {'type' if count == 1 else 'types'}.")
-            selection = chat(SUMMARY_MODEL, messages, format={
+            overview = f"The estimate lists {count} material {'type' if count == 1 else 'types'} totaling {units}."
+            groups = {}
+            for row in materials.values():
+                groups.setdefault(row.category.casefold(), []).append(row)
+            facts = []
+            singles = {}
+            for group in groups.values():
+                details = [f"{r.item} ({quantity_label(r.quantity, r.unit)})" for r in group]
+                if len(group) == 1:
+                    item = group[0]
+                    singles.setdefault((item.quantity, item.unit), []).append(item.item)
+                else:
+                    family = group[0].category
+                    if len({r.unit for r in group}) == 1:
+                        subtotal = sum(Decimal(str(r.quantity)) for r in group)
+                        family += f" totals {quantity_label(subtotal, group[0].unit)} and"
+                    facts.append(f"{family} includes " + ", ".join(details[:4]) + ".")
+            for (quantity, unit), names in singles.items():
+                if len(names) == 1:
+                    facts.append(f"The estimate calls for {names[0]} ({quantity_label(quantity, unit)}).")
+                else:
+                    facts.append(f"Items listed at {quantity_label(quantity, unit)} each include " + ", ".join(names[:4]) + ".")
+            selection = chat(client, SUMMARY_MODEL, messages, format={
                 "type": "object", "properties": {"summary": {"type": "string", "enum": facts}},
                 "required": ["summary"],
             })
@@ -112,12 +124,13 @@ def infer_materials(content: bytes, filename: str, pages: int):
                 selected = json.loads(selection)["summary"]
             except (ValueError, TypeError, KeyError):
                 selected = None
-            summary = selected if selected in facts else facts[0]
+            first = selected if selected in facts else facts[0]
+            summary = " ".join([overview, first, *[fact for fact in facts if fact != first][:2]])
         else:
             # An empty estimate has no item evidence. Keep its description grounded
             # in an actual sheet observation, even if the text model adds details.
             choices = list(dict.fromkeys(observations))
-            selection = chat(SUMMARY_MODEL, messages, format={
+            selection = chat(client, SUMMARY_MODEL, messages, format={
                 "type": "object", "properties": {"observation": {"type": "string", "enum": choices}},
                 "required": ["observation"],
             })
