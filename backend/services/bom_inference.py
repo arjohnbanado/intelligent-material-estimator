@@ -9,6 +9,11 @@ from prompts.drawings import QWEN_VISION_REQUEST
 
 logger = logging.getLogger(__name__)
 
+# CPU vision runners may send no bytes while encoding the images and prompt.
+# Bound connection failures separately from the wait for generated tokens.
+VISION_TIMEOUT = httpx.Timeout(60, connect=5, read=1200)
+SUMMARY_TIMEOUT = httpx.Timeout(60, connect=5, read=120)
+
 
 def chat(client: httpx.Client, model: str, messages: list, *, format: dict) -> str:
     vision = model == VISION_MODEL
@@ -25,12 +30,14 @@ def chat(client: httpx.Client, model: str, messages: list, *, format: dict) -> s
         system, sheet = payload.pop("messages")
         def literal(text: str) -> str:
             return text.replace("<|", "< |").replace("[img-", "[img -")
-        payload.update(raw=True, images=sheet["images"], prompt=QWEN_VISION_REQUEST.format(
+        markers = "\n".join(f"[img-{i}]" for i in range(len(sheet["images"])))
+        template = QWEN_VISION_REQUEST.replace("[img-0]", markers)
+        payload.update(raw=True, images=sheet["images"], prompt=template.format(
             system=literal(system["content"]), sheet=literal(sheet["content"])) + "\n\n")
         endpoint = "generate"
     try:
-        # httpx's read timeout now measures inactivity, including during reasoning.
-        with client.stream("POST", f"{OLLAMA_URL}/{endpoint}", json=payload) as response:
+        timeout = VISION_TIMEOUT if vision else SUMMARY_TIMEOUT
+        with client.stream("POST", f"{OLLAMA_URL}/{endpoint}", json=payload, timeout=timeout) as response:
             response.raise_for_status()
             parts = []
             for line in response.iter_lines():

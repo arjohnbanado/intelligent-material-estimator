@@ -1,0 +1,4 @@
+# CPU inference in a separate Python environment (see backend/README.md).
+paddleocr==3.8.0
+paddlepaddle==3.3.1
+opencv-contrib-python==4.10.0.84

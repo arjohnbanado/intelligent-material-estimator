@@ -93,6 +93,25 @@ class BomWorkflowTest(TestCase):
         self.assertEqual(detail["summary"], "Two cameras.")
 
 class BomPromptTest(TestCase):
+    @patch("services.bom_service.color_key", return_value=[])
+    @patch("services.bom_service.render_sheet", return_value=(1, b"sheet"))
+    @patch("services.bom_service.chat")
+    def test_summary_timeout_preserves_verified_results(self, chat, _render, _colors):
+        import json
+        from services.bom_service import infer_materials
+
+        item = dict(category="Sensors", item="Door sensor", quantity=3, unit="pcs")
+        for rows, expected in [([item], "3 pcs"), ([], "Office plan.")]:
+            with self.subTest(rows=rows):
+                chat.side_effect = [json.dumps(dict(rows=rows, placements=[], observation="Office plan.")),
+                                    DrawingError("Summary timed out", 503)]
+                materials, summary = infer_materials(b"image", "office.png", 1)
+                self.assertEqual(materials, rows)
+                self.assertIn(expected, summary)
+        chat.side_effect = DrawingError("Vision timed out", 503)
+        with self.assertRaisesRegex(DrawingError, "Vision timed out"):
+            infer_materials(b"image", "office.png", 1)
+
     @patch("services.bom_service.color_key", lambda _: [])
     @patch("services.bom_service.render_sheet", return_value=(1, b"sheet"))
     @patch("services.bom_service.chat")

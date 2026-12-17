@@ -30,12 +30,13 @@ def report_html(bom: BomDetail) -> str:
                 cells.append(f"<td>{escape(str(value))}</td>")
             rows.append("<tr>" + "".join(cells) + "</tr>")
         materials = f"<table><thead><tr>{headings}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+    summary = "<br>".join(escape(line) for line in bom.summary.splitlines())
     return (
         f"<div class='hero'><p class='project'><b>SpecPlan</b> &nbsp; / &nbsp; {escape(bom.project_name)}</p>"
         f"<h1>Bill of Materials</h1><p><b>{escape(bom.display_name or bom.filename)}</b></p>"
         "<p>Materials and quantities identified in the referenced drawing.</p></div>"
         f"<div class='panel'><h2>Materials</h2>{materials}</div>"
-        f"<div class='panel'><h2>AI summary</h2><p>{escape(bom.summary)}</p></div>"
+        f"<div class='panel'><h2>AI summary</h2><p>{summary}</p></div>"
     )
 
 
@@ -62,7 +63,6 @@ def export_report(bom: BomDetail, drawing: bytes, fmt: str) -> tuple[bytes, str,
         writer.close()
         with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
             for index in range(bom.pages):
-                _, png = render_sheet(drawing, bom.filename, index, 2400)
                 page = doc.new_page(width=page_rect.width, height=page_rect.height)
                 header = pymupdf.Rect(body.x0, body.y0, body.x1, body.y0 + 44)
                 page.draw_rect(header, color=None, fill=pymupdf.sRGB_to_pdf(0x29352C))
@@ -72,7 +72,13 @@ def export_report(bom: BomDetail, drawing: bytes, fmt: str) -> tuple[bytes, str,
                                  fontsize=9, color=pymupdf.sRGB_to_pdf(0xE0E5D8))
                 frame = body + (0, 56, 0, 0)
                 page.draw_rect(frame, color=pymupdf.sRGB_to_pdf(0xD5D2C8), fill=(1, 1, 1), width=0.7)
-                page.insert_image(frame + (8, 8, -8, -8), stream=png)
+                target = frame + (8, 8, -8, -8)
+                if bom.filename.lower().endswith(".pdf"):
+                    with pymupdf.open(stream=drawing, filetype="pdf") as original:
+                        page.show_pdf_page(target, original, index, keep_proportion=True)
+                else:
+                    _, png = render_sheet(drawing, bom.filename, index, 2400)
+                    page.insert_image(target, stream=png)
             for page in doc:
                 page.draw_rect(page.rect, color=None, fill=pymupdf.sRGB_to_pdf(0xF7F5EE), overlay=False)
                 page.draw_line((36, page.rect.height - 33), (body.x1, page.rect.height - 33),

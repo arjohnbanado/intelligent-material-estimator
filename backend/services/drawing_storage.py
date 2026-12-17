@@ -31,6 +31,15 @@ def _path(key: str) -> Path:
     return path
 
 
+def measurement_key(archive_key: str) -> str:
+    path = Path(archive_key)
+    return f"measurements/{path.parent.name}/{path.stem}.json"
+
+
+def has_measurements(archive_key: str) -> bool:
+    return _path(measurement_key(archive_key)).is_file()
+
+
 def write(key: str, data: bytes):
     path = _path(key)
     stage = None

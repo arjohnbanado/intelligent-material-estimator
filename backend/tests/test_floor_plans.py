@@ -6,10 +6,26 @@ import pymupdf
 from PIL import Image
 
 from schemas.floor_plan import SheetBlocks
-from services.plan_validation import DrawingError, inspect_sheet, render_sheet, validate_drawing
+from services.plan_validation import DrawingError, inspect_sheet, render_pdf_region, render_sheet, validate_drawing
 
 
 class FloorPlanValidationTest(TestCase):
+    def test_pdf_hairlines_remain_visible_and_renderer_state_is_restored(self):
+        previous = pymupdf.TOOLS.show_aa_level()
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=200, height=100)
+            page.draw_line((20, 50), (180, 50), width=.1)
+            original = page.get_drawings()
+            pix = render_pdf_region(page, pymupdf.Matrix(1, 1))
+            self.assertLess(min(pix.pixel(100, y)[0] for y in range(48, 53)), 160)
+            self.assertEqual(page.get_drawings(), original)
+            self.assertEqual(pymupdf.TOOLS.show_aa_level(), previous)
+        broken = mock.Mock()
+        broken.get_pixmap.side_effect = RuntimeError("render failed")
+        with self.assertRaisesRegex(RuntimeError, "render failed"):
+            render_pdf_region(broken, pymupdf.Matrix(1, 1))
+        self.assertEqual(pymupdf.TOOLS.show_aa_level(), previous)
+
     def test_context_overflow_retries_with_larger_budget(self):
         import json
 

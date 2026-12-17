@@ -26,6 +26,26 @@ class SheetMaterials(BaseModel):
     rows: list[MaterialRow]
 
 
+class EquipmentGroup(BaseModel):
+    category: Label
+    item: Label
+    locations: list[Label] = Field(min_length=1)
+
+
+class KeyedSheet(BaseModel):
+    observation: Label
+    other_equipment: list[EquipmentGroup]
+    rows: list[MaterialRow]
+
+    def as_materials(self) -> SheetMaterials:
+        return SheetMaterials(
+            observation=self.observation,
+            placements=[Placement(category=group.category, item=group.item, location=location)
+                        for group in self.other_equipment for location in group.locations],
+            rows=self.rows,
+        )
+
+
 class BomRename(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -44,3 +64,4 @@ class BomEntry(BaseModel):
 class BomDetail(BomEntry):
     rows: list[MaterialRow]
     summary: str
+    has_measurements: bool = False

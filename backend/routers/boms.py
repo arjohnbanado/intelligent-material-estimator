@@ -9,7 +9,7 @@ from schemas.bom import BomDetail, BomEntry, BomRename
 from services import bom_service
 from services import drawing_storage
 from services.bom_export import export_report
-from services.plan_validation import DrawingError, render_sheet
+from services.plan_validation import DrawingError, PREVIEW_EDGE, render_sheet
 
 router = APIRouter(prefix="/api", tags=["bills of materials"])
 
@@ -35,14 +35,24 @@ def detail(bom_id: UUID, db: Database, user: ActiveUser, response: Response):
     bom = bom_service.find_bom(db, user.id, bom_id)
     if bom is None:
         raise HTTPException(404, "BOM not found.")
-    return bom
+    report = BomDetail.model_validate(bom)
+    report.has_measurements = drawing_storage.has_measurements(bom.storage_key)
+    return report
 
 
 @router.get("/boms/{bom_id}/export")
-def export(bom_id: UUID, format: Literal["pdf", "png"], db: Database, user: ActiveUser):
+def export(bom_id: UUID, format: Literal["pdf", "png", "json"], db: Database, user: ActiveUser):
     bom = bom_service.find_bom(db, user.id, bom_id)
     if bom is None:
         raise HTTPException(404, "BOM not found.")
+    if format == "json":
+        try:
+            data = drawing_storage.read(drawing_storage.measurement_key(bom.storage_key))
+        except drawing_storage.StorageError as exc:
+            raise HTTPException(404, "No measurement report is available for this estimate.") from exc
+        return Response(data, media_type="application/json", headers={
+            "Content-Disposition": 'attachment; filename="measurements.json"', "Cache-Control": "private, no-store",
+        })
     try:
         report = BomDetail.model_validate(bom)
         source = drawing_storage.read(bom.storage_key)
@@ -77,7 +87,7 @@ def preview(bom_id: UUID, page: int, db: Database, user: ActiveUser, thumbnail: 
     if bom is None or not 1 <= page <= bom.pages:
         raise HTTPException(404, "Drawing page not found.")
     try:
-        _, image = render_sheet(drawing_storage.read(bom.storage_key), bom.filename, page-1, 192 if thumbnail else 3200)
+        _, image = render_sheet(drawing_storage.read(bom.storage_key), bom.filename, page-1, 192 if thumbnail else PREVIEW_EDGE)
     except DrawingError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})

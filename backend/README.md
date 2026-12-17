@@ -21,3 +21,35 @@ PostgreSQL serializes rotation and logout on the session row. The immediately pr
 Uploaded originals live under the repository's ignored `storage/` directory. Active files use `floor-plans/<project UUID>/<drawing UUID>.<extension>`. After BOM generation, the reference copy lives under `bom-references/<project UUID>/`. PostgreSQL tracks the relative key and original display name. Preview endpoints check ownership before reading the private file.
 
 Set `DRAWING_STORAGE_DIR` to override the root (relative paths resolve from the repository). Use the same root for Alembic and the API. Back up the directory together with PostgreSQL. Migration `0c2f34a59b71` verifies every exported original byte for byte before dropping the former binary columns. Downgrading reads the files back into PostgreSQL.
+
+## Local PDF text recognition
+
+The API runs on Python 3.14. The CPU version of PaddlePaddle used here needs a separate interpreter. From `backend`, run this one-time setup on Windows with 64-bit Python 3.10 and uv installed.
+
+```powershell
+uv venv --no-project --python 3.10 ocr/.venv
+uv pip install --python ocr/.venv/Scripts/python.exe -r ocr/requirements.txt
+./ocr/.venv/Scripts/python.exe ocr/worker.py --setup
+```
+
+On Linux use `ocr/.venv/bin/python` for both commands that reference the worker interpreter. Setup downloads the mobile detection and recognition models to `ocr/.models`. Keep this directory and the worker environment on the API host. The API starts the worker when needed and supplies local model directories. No separate server or network connection is required for OCR. The existing Ollama models must also be available locally.
+
+Single-sheet estimates use native text first. Scans, images embedded in PDFs and dense vector drawings also receive an OCR pass. Temporary lossless regions overlap to keep labels intact. Each region has a 1,536 pixel target edge and the underlying page raster is bounded to 32 megapixels before overlap. The worker runs once per drawing using two CPU threads and exits before Ollama inference. Temporary regions and OCR results are discarded after processing.
+
+The preview and OCR renders use a minimum visible stroke width for thin CAD lettering. Measurements and PDF exports read the original geometry. For a detected legend, Ollama gets a smaller overview plus a separate close-up. CPU inference can take several minutes before the first streamed token. The vision request allows 20 minutes between reads, with a five-second connection timeout. If the separate summary request fails, the saved estimate uses the verified material facts or sheet observation.
+
+### Cable and conduit measurements
+
+Single-sheet PDF estimates use PyMuPDF strokes in upright page points, including straight segments and flattened cubic curves. The local OpenCV worker traces colored centerlines in PNG, JPEG, WebP and scanned pages. The coordinates refer to the oriented image or rendered scan in pixels. The original file stays unchanged. Raster lengths are approximate, especially at junctions, gaps and obscured endpoints.
+
+The estimator matches legend samples to colored runs. A ruled key with unambiguous combined cable and conduit descriptions can supply the assignments directly. Otherwise Ollama selects candidate IDs. Python checks the styles and material names and sums the union of collinear intervals per material. Only explicit cable counts multiply cable length. A single visible pathway cannot establish how many independent cables share it. No allowance is added for slack, hidden segments or vertical drops.
+
+Boundary labels must align with dimension baselines. Where both extension marks are available, their intersections determine the endpoints. Each reference gives a scale from its physical length divided by its digital span. Scales must agree within 2%. Calibration weights accepted references by span. OCR requires two independent selected spans. A single inconsistent, unitless OCR fragment can be excluded when at least three other spans agree.
+
+- **Verified** uses dimension units or a drawing-wide unit statement.
+- **Provisional** marks assumptions in the BOM and explains the evidence. Examples include consistent decimal dimensions with matching floor area units, or a printed PDF ratio assuming original print size. A paper ratio alone cannot calibrate pixels.
+- **Unresolved** retains digital pathway lengths in the notes and diagnostics without posting meter quantities. Conflicting scales, unclear legend assignments and unmatched colors are reported.
+
+For new estimates, choose **Export → Measurements (JSON)**. This owner-only report includes reference coordinates, scale evidence, per-run segments, assignments, pathway and quantity totals, and exclusions. Reports are stored under `measurements/<project>/<id>.json` in the private drawing storage directory and deleted with their BOM.
+
+Run `./.venv/Scripts/python.exe -m unittest discover -s tests` from `backend`. Set `TEST_PADDLE_OCR=1` to include the installed-model integration test. It generates a drawing locally and checks the measured route using recognized raster labels and native line endpoints.
