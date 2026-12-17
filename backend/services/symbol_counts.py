@@ -2,19 +2,27 @@
 from colorsys import rgb_to_hsv
 from io import BytesIO
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 
-def color_key(png: bytes) -> list[dict]:
+def color_key(png: bytes, bounds: tuple[float, float, float, float] | None = None) -> list[dict]:
     with Image.open(BytesIO(png)) as source:
         image = source.convert("RGB")
-    image.thumbnail((512, 512))
+    if not bounds:
+        image.thumbnail((512, 512))
     w, h = image.size
-    pixels = list(image.getdata())
-    mask = Image.new("L", image.size)
-    mask.putdata([255 if max(rgb) - min(rgb) > 60 else 0 for rgb in pixels])
+    # Keep the high-resolution pass in Pillow instead of allocating a Python
+    # tuple for every RGB pixel in the full drawing.
+    r, g, b = image.split()
+    high = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    low = ImageChops.darker(ImageChops.darker(r, g), b)
+    mask = ImageChops.subtract(high, low).point(lambda v: 255 if v > 60 else 0)
     # Erode thin colored leaders before finding connected symbol interiors.
-    active = {i for i, value in enumerate(mask.filter(ImageFilter.MinFilter(3)).getdata()) if value}
+    interior = mask.filter(ImageFilter.MinFilter(3))
+    if interior.histogram()[255] > 150_000:
+        return []
+    active = {i for i, value in enumerate(interior.tobytes()) if value}
+    pixels = image.load()
     marks = []
     while active:
         start = active.pop()
@@ -32,11 +40,13 @@ def color_key(png: bytes) -> list[dict]:
         fill = len(component)/(width*height)
         if fill < 0.40 or not 0.65 <= width/height <= 1.5:
             continue
-        rgb = tuple(sum(pixels[p][k] for p in component)//len(component) for k in range(3))
+        rgb = tuple(sum(pixels[p % w, p // w][k] for p in component)//len(component) for k in range(3))
         hue = rgb_to_hsv(*(channel/255 for channel in rgb))[0]
         marks.append(((min(xs)+max(xs))/2, (min(ys)+max(ys))/2, width, height, hue, rgb, fill))
     if not 6 <= len(marks) <= 400:
         return []
+    if bounds:
+        return match_table_key(marks, w, h, bounds)
     candidates = []
     for axis, extent in enumerate((w, h)):
         for end in (min, max):
@@ -61,3 +71,31 @@ def color_key(png: bytes) -> list[dict]:
                     candidates.append([dict(x=round(m[0]/w*100), y=round(m[1]/h*100),
                                             rgb=m[5], count=len(group)) for m, group in zip(key, groups)])
     return candidates[0] if len(candidates) == 1 else []
+
+
+def match_table_key(marks, w, h, bounds):
+    """Only use unique matches to compact swatches inside the located legend."""
+    left, top, right, bottom = bounds
+    key = [m for m in marks if left <= m[0]/w <= right and top <= m[1]/h <= bottom]
+    if not 2 <= len(key) <= 24:
+        return []
+    key.sort(key=lambda m: (m[1], m[0]))
+    counts = [0] * len(key)
+    for mark in marks:
+        if mark in key:
+            continue
+        matches = []
+        for i, swatch in enumerate(key):
+            aspect_ratio = (mark[2] / mark[3]) / (swatch[2] / swatch[3])
+            if (max(abs(a - b) for a, b in zip(mark[5], swatch[5])) <= 32
+                    and .82 <= aspect_ratio <= 1.22 and abs(mark[6] - swatch[6]) < .14
+                    and .5 <= mark[2]/swatch[2] <= 2 and .5 <= mark[3]/swatch[3] <= 2):
+                matches.append(i)
+        if len(matches) > 1:
+            return []
+        if matches:
+            counts[matches[0]] += 1
+    if not all(counts):
+        return []
+    return [dict(x=round(m[0]/w*100, 1), y=round(m[1]/h*100, 1), rgb=m[5], count=n)
+            for m, n in zip(key, counts)]

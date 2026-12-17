@@ -3,7 +3,8 @@ import type { FloorPlan } from "./floorPlans";
 
 export type BomEntry = FloorPlan & { display_name: string | null; project_name: string; created_at: string };
 export type MaterialRow = { category: string; item: string; quantity: number; unit: string };
-export type BomDetail = BomEntry & { rows: MaterialRow[]; summary: string };
+export type BomDetail = BomEntry & { rows: MaterialRow[]; summary: string; has_measurements: boolean };
+export type BomFormat = "pdf" | "png" | "json";
 
 async function bomResponse(url: string, options?: RequestInit): Promise<Response> {
   const response = await sessionFetch(url, { cache: "no-store", ...options }, true);
@@ -35,13 +36,14 @@ export const deleteBom = (id: string) =>
     method: "DELETE", headers: { "X-Requested-With": "SpecPlan" },
   });
 
-export async function downloadBom(entry: BomEntry, format: "pdf" | "png") {
+export async function downloadBom(entry: BomEntry, format: BomFormat) {
   const response = await bomResponse(`/api/boms/${encodeURIComponent(entry.id)}/export?format=${format}`);
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = (entry.display_name || entry.filename) + " - BOM." + (blob.type === "application/zip" ? "zip" : format);
+  link.download = (entry.display_name || entry.filename) + (format === "json" ? " - measurements.json" :
+    " - BOM." + (blob.type === "application/zip" ? "zip" : format));
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

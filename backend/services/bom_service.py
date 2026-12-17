@@ -9,14 +9,15 @@ from services.bom_inference import chat
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from services import drawing_storage
+from services import drawing_storage, wiring
 from services.symbol_counts import color_key
 from models.bom import Bom
 from models.floor_plan import FloorPlan
 from models.project import Project
-from prompts.drawings import COLOR_KEY_INSTRUCTIONS, EXTRACT_MATERIALS, SUMMARIZE_BOM
-from schemas.bom import BomEntry, MaterialRow, SheetMaterials
-from services.plan_validation import DrawingError, render_sheet, vision_slot
+from prompts.drawings import COLOR_KEY_INSTRUCTIONS, EXTRACT_MATERIALS, MATCHED_LEGEND, PDF_LABELS, SUMMARIZE_BOM, WIRING
+from schemas.bom import BomEntry, KeyedSheet, MaterialRow, SheetMaterials
+from schemas.wiring import WiringSelection
+from services.plan_validation import DrawingError, PDF_ANALYSIS_EDGE, PDF_OVERVIEW_EDGE, render_sheet, vision_slot
 
 
 def quantity_label(quantity: float | Decimal, unit: str) -> str:
@@ -24,21 +25,70 @@ def quantity_label(quantity: float | Decimal, unit: str) -> str:
     return f"{number} {'pc' if quantity == 1 and unit == 'pcs' else unit}"
 
 
-def infer_materials(content: bytes, filename: str, pages: int):
+def select_summary(client: httpx.Client, messages: list, field: str, choices: list[str]) -> str:
+    """A summary model outage must not discard a completed takeoff."""
+    try:
+        answer = chat(client, SUMMARY_MODEL, messages, format={
+            "type": "object", "properties": {field: {"type": "string", "enum": choices}},
+            "required": [field],
+        })
+        selected = json.loads(answer)[field]
+        if selected in choices:
+            return selected
+    except (DrawingError, ValueError, TypeError, KeyError):
+        pass
+    return choices[0]
+
+
+def infer_materials(content: bytes, filename: str, pages: int, *, diagnostics: dict | None = None):
     materials: dict[tuple[str, ...], MaterialRow] = {}
     observations = []
-    with httpx.Client(timeout=httpx.Timeout(600, connect=5), trust_env=False) as client:
+    warnings = []
+    is_pdf = filename.lower().endswith(".pdf")
+    paths = wiring.candidates(content, filename) if pages == 1 else None
+    explicit = wiring.explicit_routes(paths) if paths else None
+    if is_pdf and pages != 1:
+        warnings.append("Automatic length measurement requires a single-sheet PDF.")
+    edge = PDF_ANALYSIS_EDGE if is_pdf else 1280
+    if paths and paths.detail:
+        edge = PDF_OVERVIEW_EDGE
+    with httpx.Client(trust_env=False) as client:
         for index in range(pages):
-            _, image = render_sheet(content, filename, index, 1280)
-            swatches = color_key(image)
+            _, image = render_sheet(content, filename, index, edge)
+            # Resolve small marks locally, without sending this larger raster to Ollama.
+            swatches = []
+            if paths and paths.key_bounds:
+                _, symbol_image = render_sheet(content, filename, index, 1700)
+                swatches = color_key(symbol_image, paths.key_bounds)
+            table_key = bool(swatches)
+            if not swatches:
+                swatches = color_key(image)
             locations = {f"key-{i}": swatch["count"] for i, swatch in enumerate(swatches, 1)}
             hints = {f"key-{i}": {k: swatch[k] for k in ("x", "y", "rgb")}
                      for i, swatch in enumerate(swatches, 1)}
             context = f"Sheet {index+1} of {pages}. Earlier sheet observations: " + json.dumps(observations)
+            images = [image]
+            if paths and paths.detail:
+                images.append(paths.detail)
+            if paths and (paths.text or paths.detail):
+                labels = paths.text
+                if table_key:
+                    left, top, right, bottom = paths.key_bounds
+                    labels = [row for row in labels
+                              if left <= row[1]/100 <= right and top <= row[2]/100 <= bottom]
+                label_prompt = "Legend text [text, x%, y%]:" if table_key else PDF_LABELS
+                context += "\n" + label_prompt + "\n" + json.dumps(labels, ensure_ascii=False, separators=(",", ":"))
             if hints:
                 context += "\nCandidate legend symbols (x/y percentages from upper left, RGB): " + json.dumps(hints)
-                context += "\n" + COLOR_KEY_INSTRUCTIONS
-            schema = SheetMaterials.model_json_schema()
+                if not table_key:
+                    context += "\n" + COLOR_KEY_INSTRUCTIONS
+            schema = (KeyedSheet if table_key else SheetMaterials).model_json_schema()
+            if paths and paths.hints and not explicit:
+                context += "\n" + WIRING + "\n" + json.dumps(paths.hints, ensure_ascii=False)
+                selection_schema = WiringSelection.model_json_schema()
+                schema.setdefault("$defs", {}).update(selection_schema.pop("$defs"))
+                schema["properties"]["wiring"] = selection_schema
+                schema["required"].append("wiring")
             if swatches:
                 label = {"type": "object", "properties": {
                     "equipment_family": {"type": "string", "description": "Shared functional group from the sheet, e.g. Cameras, Sensors or Lighting"},
@@ -48,17 +98,20 @@ def infer_materials(content: bytes, filename: str, pages: int):
                                                    "required": list(hints)}, **schema["properties"]}
                 schema["required"].insert(0, "legend")
             answer = chat(client, VISION_MODEL, [
-                {"role": "system", "content": EXTRACT_MATERIALS},
+                {"role": "system", "content": MATCHED_LEGEND if table_key else EXTRACT_MATERIALS},
                 {"role": "user", "content": context,
-                 "images": [base64.b64encode(image).decode("ascii")]},
+                 "images": [base64.b64encode(png).decode("ascii") for png in images]},
             ], format=schema)
             try:
                 parsed = json.loads(answer)
-                sheet = SheetMaterials.model_validate(parsed)
+                sheet = (KeyedSheet.model_validate(parsed).as_materials() if table_key
+                         else SheetMaterials.model_validate(parsed))
                 counted = []
                 keyed_items = set()
                 for symbol, quantity in locations.items():
                     label = parsed["legend"][symbol]
+                    if table_key and not label["printed_device_name"].strip():
+                        warnings.append("A symbol in the legend could not be identified. Review the drawing for missing equipment.")
                     if label["printed_device_name"].strip():
                         keyed_items.add((label["equipment_family"].strip().casefold(), label["printed_device_name"].strip().casefold()))
                         if quantity:
@@ -67,9 +120,27 @@ def infer_materials(content: bytes, filename: str, pages: int):
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise DrawingError("The model returned an incomplete equipment list. Please retry.", 503) from exc
             observations.append(sheet.observation)
+            lengths = []
+            if paths:
+                try:
+                    selection = explicit or WiringSelection.model_validate(
+                        parsed.get("wiring", {"references": [], "routes": []}))
+                except ValueError:
+                    selection = WiringSelection(references=[], routes=[])
+                    warnings.append("The wiring review was incomplete. No unconfirmed runs were measured.")
+                if paths.hints:
+                    paths.report["selection"] = "explicit combined legend" if explicit else "vision model"
+                else:
+                    selection = WiringSelection(references=[], routes=[])
+                lengths, notes = wiring.measure(paths, selection)
+                keyed_items.update((row.category.casefold(), row.item.casefold()) for row in lengths)
+                warnings.extend(notes)
             seen = set()
             for mark in sheet.placements:
                 if (mark.category.casefold(), mark.item.casefold()) in keyed_items:
+                    continue
+                if table_key and any(mark.category.casefold() == item or mark.item.casefold() == item
+                                     for _, item in keyed_items):
                     continue
                 key = tuple(" ".join(value.casefold().split()) for value in
                             (mark.category, mark.item, mark.location))
@@ -78,11 +149,23 @@ def infer_materials(content: bytes, filename: str, pages: int):
                 seen.add(key)
                 counted.append(MaterialRow(category=mark.category, item=mark.item, quantity=1, unit="pcs"))
             placed_items = keyed_items | {(row.category.casefold(), row.item.casefold()) for row in counted}
-            for row in counted + [r for r in sheet.rows if (r.category.casefold(), r.item.casefold()) not in placed_items]:
+            for row in sheet.rows:
+                if (row.category.casefold(), row.item.casefold()) in placed_items:
+                    continue
+                if wiring.is_linear(row):
+                    warnings.append("An unverified length from the drawing was excluded.")
+                    continue
+                counted.append(row)
+            for row in counted:
+                if wiring.is_route_item(row):
+                    warnings.append("An unverified wiring item was excluded from the equipment count.")
+                    continue
                 key = (row.category.casefold(), row.item.casefold(), row.unit.casefold())
                 if key in materials:
                     row.quantity = float(Decimal(str(materials[key].quantity)) + Decimal(str(row.quantity)))
                 materials[key] = row
+            for row in lengths:
+                materials[row.category.casefold(), row.item.casefold(), row.unit] = row
         rows = [row.model_dump() for row in materials.values()]
         messages = [
             {"role": "system", "content": SUMMARIZE_BOM},
@@ -91,7 +174,10 @@ def infer_materials(content: bytes, filename: str, pages: int):
         if rows:
             totals = {}
             for row in materials.values():
-                totals[row.unit] = totals.get(row.unit, Decimal(0)) + Decimal(str(row.quantity))
+                unit = row.unit
+                if unit.startswith("m") and row.category in ("Cable", "Conduit"):
+                    unit += " of " + row.category.lower()
+                totals[unit] = totals.get(unit, Decimal(0)) + Decimal(str(row.quantity))
             units = ", ".join(quantity_label(amount, unit) for unit, amount in totals.items())
             count = len(rows)
             overview = f"The estimate lists {count} material {'type' if count == 1 else 'types'} totaling {units}."
@@ -116,32 +202,22 @@ def infer_materials(content: bytes, filename: str, pages: int):
                     facts.append(f"The estimate calls for {names[0]} ({quantity_label(quantity, unit)}).")
                 else:
                     facts.append(f"Items listed at {quantity_label(quantity, unit)} each include " + ", ".join(names[:4]) + ".")
-            selection = chat(client, SUMMARY_MODEL, messages, format={
-                "type": "object", "properties": {"summary": {"type": "string", "enum": facts}},
-                "required": ["summary"],
-            })
-            try:
-                selected = json.loads(selection)["summary"]
-            except (ValueError, TypeError, KeyError):
-                selected = None
-            first = selected if selected in facts else facts[0]
+            first = select_summary(client, messages, "summary", facts)
             summary = " ".join([overview, first, *[fact for fact in facts if fact != first][:2]])
         else:
             # An empty estimate has no item evidence. Keep its description grounded
             # in an actual sheet observation, even if the text model adds details.
             choices = list(dict.fromkeys(observations))
-            selection = chat(client, SUMMARY_MODEL, messages, format={
-                "type": "object", "properties": {"observation": {"type": "string", "enum": choices}},
-                "required": ["observation"],
-            })
-            try:
-                observation = json.loads(selection)["observation"]
-            except (ValueError, KeyError, TypeError):
-                observation = None
-            summary = (observation if observation in choices else choices[0]) + (
+            observation = select_summary(client, messages, "observation", choices)
+            summary = observation + (
                 " To estimate materials, each item needs an identifiable symbol or label "
                 "and a count or measurement with a unit."
             )
+        if warnings:
+            summary += "\n\nMeasurement notes\n" + "\n".join(dict.fromkeys(warnings))
+        if diagnostics is not None:
+            diagnostics.update(paths.report if paths else {"status": "unresolved"})
+            diagnostics["notes"] = list(dict.fromkeys(warnings))
         return rows, summary
 
 
@@ -172,6 +248,7 @@ def delete_bom(db: Session, owner_id: UUID, bom_id: UUID) -> bool:
         return False
     db.commit()
     drawing_storage.discard(key)
+    drawing_storage.discard(drawing_storage.measurement_key(key))
     return True
 
 
@@ -190,7 +267,8 @@ def generate(db: Session, owner_id: UUID, project_id: UUID, plan_id: UUID) -> Bo
     if not vision_slot.acquire(blocking=False):
         raise DrawingError("The local AI is busy. Please retry shortly.", 429)
     try:
-        rows, summary = infer_materials(content, filename, pages)
+        diagnostics = {}
+        rows, summary = infer_materials(content, filename, pages, diagnostics=diagnostics)
         removed = db.scalar(delete(FloorPlan).where(FloorPlan.id == plan_id, FloorPlan.project_id == project_id)
                             .returning(FloorPlan.id))
         if removed is None:
@@ -204,6 +282,9 @@ def generate(db: Session, owner_id: UUID, project_id: UUID, plan_id: UUID) -> Bo
         db.add(bom)
         db.flush()
         drawing_storage.write(archive_key, content)
+        if diagnostics:
+            drawing_storage.write(drawing_storage.measurement_key(archive_key),
+                                  json.dumps(diagnostics, indent=2, allow_nan=False).encode())
         db.commit()
         drawing_storage.discard(source_key)
         return bom

@@ -1,6 +1,7 @@
 """Decode drawing sheets locally and ask Ollama for structured visual evidence."""
 import base64
 import logging
+import math
 from io import BytesIO
 from pathlib import Path
 from threading import Lock, RLock
@@ -16,6 +17,14 @@ from prompts.drawings import VALIDATE_SHEET
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 12
 REVIEW_EDGE = 960
+PDF_REVIEW_EDGE = 1024
+# Ollama encodes all images before the first response byte. Keep the combined
+# overview and detail under the cost of the former single 1280px overview.
+PDF_ANALYSIS_EDGE = 1152
+PDF_OVERVIEW_EDGE = 896
+PDF_DETAIL_EDGE = 640
+PREVIEW_EDGE = 5600
+MAX_PREVIEW_PIXELS = 18_000_000
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
 pdf_lock = RLock()  # Report generation can render a drawing while holding this lock.
 vision_slot = Lock()
@@ -26,6 +35,18 @@ class DrawingError(ValueError):
     def __init__(self, message: str, status: int = 422):
         super().__init__(message)
         self.status = status
+
+
+def render_pdf_region(page: pymupdf.Page, matrix: pymupdf.Matrix, *,
+                      clip: pymupdf.Rect | None = None, minimum_stroke: float = 1.0) -> pymupdf.Pixmap:
+    """Keep CAD hairlines visible in the raster without touching the source paths."""
+    with pdf_lock:
+        previous = pymupdf.TOOLS.show_aa_level()["graphics_min_line_width"]
+        try:
+            pymupdf.TOOLS.set_graphics_min_line_width(minimum_stroke)
+            return page.get_pixmap(matrix=matrix, clip=clip, colorspace=pymupdf.csRGB, alpha=False)
+        finally:
+            pymupdf.TOOLS.set_graphics_min_line_width(previous)
 
 
 def render_sheet(data: bytes, filename: str, index: int, edge: int) -> tuple[int, bytes]:
@@ -41,8 +62,12 @@ def render_sheet(data: bytes, filename: str, index: int, edge: int) -> tuple[int
                 if not 1 <= count <= MAX_PAGES:
                     raise DrawingError(f"Choose a PDF with 1–{MAX_PAGES} pages.")
                 page = doc[index]
-                scale = edge / max(page.rect.width, page.rect.height)
-                pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csRGB, alpha=False)
+                scale = min(edge / max(page.rect.width, page.rect.height),
+                            math.sqrt(MAX_PREVIEW_PIXELS / page.rect.get_area()))
+                # The browser shrinks the preview to fit its viewport. A wider
+                # pixel floor there keeps sub-pixel lettering legible on zoom.
+                stroke = 1.6 if edge == PREVIEW_EDGE else (0.5 if edge < 512 else 0.85)
+                pix = render_pdf_region(page, pymupdf.Matrix(scale, scale), minimum_stroke=stroke)
                 return count, pix.tobytes("png")
         if suffix not in FORMATS:
             raise DrawingError("Choose a PDF, PNG, JPG or WebP file.", 415)
@@ -96,7 +121,8 @@ def inspect_sheet(client: httpx.Client, png: bytes) -> SheetBlocks:
 
 
 def validate_drawing(data: bytes, filename: str) -> int:
-    count, sheet = render_sheet(data, filename, 0, REVIEW_EDGE)
+    review_edge = PDF_REVIEW_EDGE if filename.lower().endswith(".pdf") else REVIEW_EDGE
+    count, sheet = render_sheet(data, filename, 0, review_edge)
     if not vision_slot.acquire(blocking=False):
         raise DrawingError("Another drawing is being checked. Try again shortly.", 429)
     try:
@@ -104,7 +130,7 @@ def validate_drawing(data: bytes, filename: str) -> int:
         with httpx.Client(timeout=httpx.Timeout(600, connect=5), trust_env=False) as client:
             for i in range(count):
                 if i:
-                    _, sheet = render_sheet(data, filename, i, REVIEW_EDGE)
+                    _, sheet = render_sheet(data, filename, i, review_edge)
                 blocks = inspect_sheet(client, sheet)
                 floor_plan |= blocks.floor_plan
                 legend |= blocks.legend

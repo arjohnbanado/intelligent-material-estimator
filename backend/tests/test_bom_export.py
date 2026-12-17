@@ -24,6 +24,8 @@ class BomExportTest(TestCase):
         png, _, _ = export_report(report, drawing, "png")
         with pymupdf.open(stream=pdf, filetype="pdf") as doc, Image.open(BytesIO(png)) as image:
             self.assertEqual(len(doc), 3)
+            self.assertIn("Ground floor", doc[1].get_text())
+            self.assertIn("Upper floor", doc[2].get_text())
             for label in ("Bill of Materials", "Dome camera", "AI summary", "Three cameras."):
                 self.assertIn(label, doc[0].get_text())
             for page in doc:

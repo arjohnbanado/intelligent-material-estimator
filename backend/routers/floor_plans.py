@@ -10,7 +10,7 @@ from services import floor_plan_service, project_service
 from services import drawing_storage
 from services.ai_status import AIStatus, local_ai_status
 from services.plan_validation import vision_slot
-from services.plan_validation import DrawingError, MAX_BYTES, render_sheet
+from services.plan_validation import DrawingError, MAX_BYTES, PREVIEW_EDGE, render_sheet
 
 router = APIRouter(prefix="/api/projects/{project_id}/floor-plan", tags=["floor plans"])
 
@@ -74,7 +74,7 @@ def preview(project: OwnedProject, plan_id: UUID, page: int, db: Database):
     if plan is None or plan.id != plan_id or not 1 <= page <= plan.pages:
         raise HTTPException(404, "Drawing page not found.")
     try:
-        _, image = render_sheet(drawing_storage.read(plan.storage_key), plan.filename, page - 1, 3200)
+        _, image = render_sheet(drawing_storage.read(plan.storage_key), plan.filename, page - 1, PREVIEW_EDGE)
     except DrawingError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})

@@ -34,7 +34,7 @@ async def validation_error_handler(request, exc: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": [
         {key: error[key] for key in ("type", "loc", "msg")}
         for error in exc.errors()
-    ]})
+    ]})  
 
 
 @app.get("/health")

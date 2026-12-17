@@ -18,6 +18,7 @@ dist/
 # Application-generated files
 uploads/
 storage/
+backend/ocr/.models/
 
 # IDE and operating system
 .vscode/
