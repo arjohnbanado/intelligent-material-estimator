@@ -17,7 +17,7 @@ from models.project import Project
 from prompts.drawings import COLOR_KEY_INSTRUCTIONS, EXTRACT_MATERIALS, MATCHED_LEGEND, PDF_LABELS, SUMMARIZE_BOM, WIRING
 from schemas.bom import BomEntry, KeyedSheet, MaterialRow, SheetMaterials
 from schemas.wiring import WiringSelection
-from services.plan_validation import DrawingError, PDF_ANALYSIS_EDGE, PDF_OVERVIEW_EDGE, render_sheet, vision_slot
+from services.plan_validation import DrawingError, PDF_ANALYSIS_EDGE, PDF_OVERVIEW_EDGE, render_sheet, svg_pdf, vision_slot
 
 
 def quantity_label(quantity: float | Decimal, unit: str) -> str:
@@ -44,8 +44,14 @@ def infer_materials(content: bytes, filename: str, pages: int, *, diagnostics: d
     materials: dict[tuple[str, ...], MaterialRow] = {}
     observations = []
     warnings = []
+    is_svg = filename.lower().endswith(".svg")
+    if is_svg:
+        content, filename = svg_pdf(content), "drawing.pdf"
     is_pdf = filename.lower().endswith(".pdf")
     paths = wiring.candidates(content, filename) if pages == 1 else None
+    if is_svg and paths and paths.space == "PDF point":
+        # A converted SVG has no dependable physical paper size for a 1:N ratio.
+        paths.space = "SVG rendering unit"
     explicit = wiring.explicit_routes(paths) if paths else None
     if is_pdf and pages != 1:
         warnings.append("Automatic length measurement requires a single-sheet PDF.")

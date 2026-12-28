@@ -5,6 +5,7 @@ import math
 from io import BytesIO
 from pathlib import Path
 from threading import Lock, RLock
+from xml.etree.ElementTree import ParseError
 
 import httpx
 import pymupdf
@@ -12,12 +13,16 @@ from PIL import Image, ImageOps
 
 from schemas.floor_plan import SheetBlocks
 from services.ai_status import OLLAMA_URL, VISION_MODEL
+from services.svg import SvgError, prepare_svg
 from prompts.drawings import VALIDATE_SHEET
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 12
 REVIEW_EDGE = 960
 PDF_REVIEW_EDGE = 1024
+# This first pass only checks for a plan and key. Keep the visual token
+# budget low on CPU runners without reducing the later BOM or preview detail.
+SVG_REVIEW_EDGE = 768
 # Ollama encodes all images before the first response byte. Keep the combined
 # overview and detail under the cost of the former single 1280px overview.
 PDF_ANALYSIS_EDGE = 1152
@@ -49,9 +54,31 @@ def render_pdf_region(page: pymupdf.Page, matrix: pymupdf.Matrix, *,
             pymupdf.TOOLS.set_graphics_min_line_width(previous)
 
 
+def svg_pdf(data: bytes) -> bytes:
+    """Create a one-page working copy. Storage always receives the original."""
+    if not 0 < len(data) <= MAX_BYTES:
+        raise DrawingError("Choose a non-empty SVG no larger than 20 MiB.")
+    try:
+        source = prepare_svg(data)
+        with pdf_lock, pymupdf.open(stream=source, filetype="svg") as doc:
+            bounds = doc[0].rect
+            if bounds.is_empty or bounds.is_infinite or not 0 < bounds.get_area() <= 1e12:
+                raise DrawingError("Choose an SVG with a valid drawing size.")
+            return doc.convert_to_pdf()
+    except DrawingError:
+        raise
+    except SvgError as exc:
+        raise DrawingError(str(exc)) from exc
+    except (ParseError, ValueError, RuntimeError, LookupError, OSError, ArithmeticError,
+            Image.DecompressionBombError, SyntaxError) as exc:
+        raise DrawingError("Couldn’t read this SVG. Export it again as a static SVG or PDF.") from exc
+
+
 def render_sheet(data: bytes, filename: str, index: int, edge: int) -> tuple[int, bytes]:
     suffix = Path(filename).suffix.lower()
     try:
+        if suffix == ".svg":
+            data, suffix = svg_pdf(data), ".pdf"
         if suffix == ".pdf":
             if not data.startswith(b"%PDF-"):
                 raise DrawingError("The contents do not match a PDF file.")
@@ -70,7 +97,7 @@ def render_sheet(data: bytes, filename: str, index: int, edge: int) -> tuple[int
                 pix = render_pdf_region(page, pymupdf.Matrix(scale, scale), minimum_stroke=stroke)
                 return count, pix.tobytes("png")
         if suffix not in FORMATS:
-            raise DrawingError("Choose a PDF, PNG, JPG or WebP file.", 415)
+            raise DrawingError("Choose a PDF, SVG, PNG, JPG or WebP file.", 415)
         with Image.open(BytesIO(data), formats=[FORMATS[suffix]]) as source:
             if source.width * source.height > 40_000_000 or getattr(source, "is_animated", False):
                 raise DrawingError("Choose a still drawing no larger than 40 megapixels.")
@@ -121,7 +148,7 @@ def inspect_sheet(client: httpx.Client, png: bytes) -> SheetBlocks:
 
 
 def validate_drawing(data: bytes, filename: str) -> int:
-    review_edge = PDF_REVIEW_EDGE if filename.lower().endswith(".pdf") else REVIEW_EDGE
+    review_edge = {".pdf": PDF_REVIEW_EDGE, ".svg": SVG_REVIEW_EDGE}.get(Path(filename).suffix.lower(), REVIEW_EDGE)
     count, sheet = render_sheet(data, filename, 0, review_edge)
     if not vision_slot.acquire(blocking=False):
         raise DrawingError("Another drawing is being checked. Try again shortly.", 429)

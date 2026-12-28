@@ -26,6 +26,7 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
   const selected = selection ?? transfer?.upload.file;
   const issue = message || transfer?.error;
   const checking = !message && transfer && !transfer.error;
+  // Vector files use the server-rendered preview after validation.
   const showPreview =
     !!selected &&
     selected.size > 0 &&
@@ -56,8 +57,8 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
 
   async function upload(file: File) {
     setSelected(file);
-    if (!/\.(pdf|png|jpe?g|webp)$/i.test(file.name)) {
-      setMessage("Unsupported file. Choose a PDF, PNG, JPG or WebP drawing.");
+    if (!/\.(pdf|svg|png|jpe?g|webp)$/i.test(file.name)) {
+      setMessage("Unsupported file. Choose a PDF, SVG, PNG, JPG or WebP drawing.");
       return;
     }
     if (!file.size || file.size > 20 * 1024 * 1024) {
@@ -161,7 +162,7 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
                 Select a drawing with a symbol key
               </p>
               <small className="upload-formats">
-                PDF (up to 12 pages), PNG, JPG or WebP · Up to 20 MiB
+                PDF (up to 12 pages), SVG, PNG, JPG or WebP · Up to 20 MiB
               </small>
               <UploadDrawingButton onChoose={() => picker.current?.click()} />
             </>
@@ -172,7 +173,7 @@ export function FloorPlanPanel({ projectId }: { projectId: string }) {
         hidden
         ref={picker}
         type="file"
-        accept=".pdf,.png,.jpg,.jpeg,.webp"
+        accept=".pdf,.svg,.png,.jpg,.jpeg,.webp"
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";

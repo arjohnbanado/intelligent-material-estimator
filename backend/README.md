@@ -38,6 +38,12 @@ Single-sheet estimates use native text first. Scans, images embedded in PDFs and
 
 The preview and OCR renders use a minimum visible stroke width for thin CAD lettering. Measurements and PDF exports read the original geometry. For a detected legend, Ollama gets a smaller overview plus a separate close-up. CPU inference can take several minutes before the first streamed token. The vision request allows 20 minutes between reads, with a five-second connection timeout. If the separate summary request fails, the saved estimate uses the verified material facts or sheet observation.
 
+### SVG floor plans
+
+Upload a single static `.svg` up to 20 MiB. Use inline presentation attributes or simple class rules for line colors. Local symbol references and embedded PNG and JPEG images are supported. Scripts, external resources, document type declarations, complex styles and excessive symbol expansion are rejected. Export as PDF if the drawing depends on external fonts, filters or unsupported styles.
+
+The backend preserves the original SVG in private drawing storage. It creates a temporary in-memory vector PDF with PyMuPDF for previews, OCR, route extraction and exports. Ollama receives rendered PNG images. The browser displays the server-rendered preview after validation. A paper scale alone cannot establish the physical size of an SVG. Include labeled dimensions and a readable legend for route measurement.
+
 ### Cable and conduit measurements
 
 Single-sheet PDF estimates use PyMuPDF strokes in upright page points, including straight segments and flattened cubic curves. The local OpenCV worker traces colored centerlines in PNG, JPEG, WebP and scanned pages. The coordinates refer to the oriented image or rendered scan in pixels. The original file stays unchanged. Raster lengths are approximate, especially at junctions, gaps and obscured endpoints.
