@@ -18,7 +18,7 @@ class StorageError(Exception):
 
 def object_key(purpose: Purpose, project_id: UUID, drawing_id: UUID, filename: str) -> str:
     suffix = Path(filename).suffix.lower()
-    if suffix not in {".pdf", ".png", ".jpg", ".jpeg", ".webp"}:
+    if suffix not in {".pdf", ".svg", ".png", ".jpg", ".jpeg", ".webp"}:
         raise StorageError("Unsupported drawing format.")
     return f"{purpose}/{project_id}/{drawing_id}{suffix}"
 

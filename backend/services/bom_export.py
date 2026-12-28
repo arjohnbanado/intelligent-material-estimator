@@ -7,7 +7,7 @@ import pymupdf
 from PIL import Image
 
 from schemas.bom import BomDetail, MaterialRow
-from services.plan_validation import pdf_lock, render_sheet
+from services.plan_validation import pdf_lock, render_sheet, svg_pdf
 
 
 def report_html(bom: BomDetail) -> str:
@@ -73,8 +73,9 @@ def export_report(bom: BomDetail, drawing: bytes, fmt: str) -> tuple[bytes, str,
                 frame = body + (0, 56, 0, 0)
                 page.draw_rect(frame, color=pymupdf.sRGB_to_pdf(0xD5D2C8), fill=(1, 1, 1), width=0.7)
                 target = frame + (8, 8, -8, -8)
-                if bom.filename.lower().endswith(".pdf"):
-                    with pymupdf.open(stream=drawing, filetype="pdf") as original:
+                if bom.filename.lower().endswith((".pdf", ".svg")):
+                    source = svg_pdf(drawing) if bom.filename.lower().endswith(".svg") else drawing
+                    with pymupdf.open(stream=source, filetype="pdf") as original:
                         page.show_pdf_page(target, original, index, keep_proportion=True)
                 else:
                     _, png = render_sheet(drawing, bom.filename, index, 2400)
